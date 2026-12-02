@@ -530,6 +530,55 @@ input[type="text"], select {
     object-fit: contain;
 }
 
+#custom-picture-section {
+    margin-top: 16px;
+    padding: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 10px;
+}
+
+#custom-picture-section h4 {
+    margin-bottom: 10px;
+}
+
+#custom-picture-section p {
+    margin-top: 8px;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+#custom-picture-error {
+    color: #ffb09f;
+    font-weight: 600;
+}
+
+#custom-picture-error:not(:empty) {
+    margin-top: 10px;
+    padding: 8px;
+    border: 1px solid #ffb09f;
+    border-radius: 6px;
+    background: rgba(255, 176, 159, 0.1);
+}
+
+#custom-picture-notice {
+    color: #b5e3c0;
+    font-weight: 600;
+}
+
+#custom-picture-progress {
+    margin-top: 10px;
+}
+
+#custom-picture-progress progress {
+    width: 100%;
+}
+
+#custom-picture-progress-label {
+    display: block;
+    margin-top: 4px;
+    font-size: 12px;
+}
+
 #remove-graphic {
     margin-top: 10px;
     padding: 6px 12px;

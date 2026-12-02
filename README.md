@@ -24,10 +24,10 @@ Primary Task
 
 How to Run the Prototype
 
-- Open the project folder in your code editor (such as Visual Studio Code).
-- Make sure all local files—including index.html, customer.html, index.js, css/style.css, 3D model files (.glb), and image/graphic assets—remain in their proper folders.
-- Open index.html (or customer.html) in a modern web browser with JavaScript enabled (such as Chrome, Firefox, Safari, or Edge), or serve the folder using a simple static local server.
-- Select a garment (Classic T-Shirt or Pullover Hoodie), customize the size, fabric color, custom text, graphics, or freehand drawing with real-time preview updates, and save or view your designs.
+- Install Node.js, open the project folder in a terminal, and run `npm install`.
+- Start the app with `npm start`, then open `http://localhost:3000`.
+- Select a garment (Classic T-Shirt or Pullover Hoodie), customize the size, fabric color, custom text, graphics, custom picture, or freehand drawings, and save or view your designs.
+- Custom pictures are checked and resized in the browser, then kept in browser storage; they are not uploaded to the server or protected by server-side ownership checks.
 
 Team Members and Responsibilities
 

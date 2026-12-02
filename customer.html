@@ -144,6 +144,21 @@
                             <span>Design 3</span>
                         </button>
                     </div>
+                    <div id="custom-picture-section">
+                        <h4>Add Custom Picture</h4>
+                        <input type="file" id="custom-picture-input" accept=".jpg,.jpeg,.png,image/jpeg,image/png" hidden>
+                        <button type="button" id="upload-custom-picture">Choose Picture</button>
+                        <button type="button" id="remove-custom-picture" hidden>Remove Picture</button>
+                        <p>JPG or PNG only. Maximum file size: 2 MB.</p>
+                        <p>This prototype keeps your picture in this browser; it is not uploaded to a server.</p>
+                        <p>Only upload images you have the right to use. Do not upload copyrighted or inappropriate images.</p>
+                        <p id="custom-picture-error" role="alert" aria-live="polite"></p>
+                        <p id="custom-picture-notice" role="status" aria-live="polite"></p>
+                        <div id="custom-picture-progress" hidden>
+                            <progress id="custom-picture-progress-bar" max="100" value="0"></progress>
+                            <span id="custom-picture-progress-label">Preparing 0%</span>
+                        </div>
+                    </div>
                     <button type="button" id="remove-graphic">Remove Graphic</button>
                 </section>
 

@@ -1,6 +1,6 @@
 document.addEventListener("DOMContentLoaded", () => {
-    const currentUser = JSON.parse(localStorage.getItem("threadcraft_current_user"));
     const isCustomerPage = document.body.classList.contains("customer-page");
+    const currentUser = JSON.parse(localStorage.getItem("threadcraft_current_user"));
 
     if (isCustomerPage && !currentUser) {
         window.location.href = "index.html";
@@ -66,6 +66,7 @@ document.addEventListener("DOMContentLoaded", () => {
         overlayContainer.innerHTML = `
             <div id="overlay-text" style="position:absolute; width:100%; font-weight:bold; font-size:16px; color:#1E232A; text-shadow:0 1px 2px rgba(255,255,255,0.9); word-break:break-all; top:50%; transform:translateY(-50%); transition: top 0.2s ease;"></div>
             <img id="overlay-graphic" src="" style="max-width:90px; max-height:90px; object-fit:contain; display:none; position:absolute; top:40%; transform:translateY(-50%);" />
+            <img id="overlay-custom-picture" src="" alt="Your custom picture" style="max-width:90px; max-height:90px; object-fit:contain; display:none; position:absolute; top:50%; transform:translateY(-50%);" />
             <img id="overlay-drawing" src="" style="max-width:90px; max-height:90px; object-fit:contain; display:none; position:absolute; top:65%; transform:translateY(-50%);" />
         `;
         garmentContainer.appendChild(overlayContainer);
@@ -73,7 +74,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const overlayText = document.getElementById("overlay-text");
     const overlayGraphic = document.getElementById("overlay-graphic");
+    const overlayCustomPicture = document.getElementById("overlay-custom-picture");
     const overlayDrawing = document.getElementById("overlay-drawing");
+    const customPictureInput = document.getElementById("custom-picture-input");
+    const uploadCustomPictureBtn = document.getElementById("upload-custom-picture");
+    const removeCustomPictureBtn = document.getElementById("remove-custom-picture");
+    const customPictureError = document.getElementById("custom-picture-error");
+    const customPictureNotice = document.getElementById("custom-picture-notice");
+    const customPictureProgress = document.getElementById("custom-picture-progress");
+    const customPictureProgressBar = document.getElementById("custom-picture-progress-bar");
+    const customPictureProgressLabel = document.getElementById("custom-picture-progress-label");
 
     const saveDesignBtn = document.getElementById("save-design");
     const loadDesignBtn = document.getElementById("load-design");
@@ -202,7 +212,7 @@ document.addEventListener("DOMContentLoaded", () => {
     let currentProductType = 'tshirt';
     let currentSize = 'S';
     let currentColor = 'white';
-    let currentCustomization = { text: '', position: 'center', graphic: '', graphicSrc: '' };
+    let currentCustomization = { text: '', position: 'center', graphic: '', graphicSrc: '', customPicture: null };
 
     const updatePriceDisplay = () => {
         const base = prices[currentProductType] || 350;
@@ -273,8 +283,21 @@ document.addEventListener("DOMContentLoaded", () => {
             }
         }
 
+        if (overlayCustomPicture) {
+            const pictureSrc = currentCustomization.customPicture && currentCustomization.customPicture.src;
+            overlayCustomPicture.style.display = pictureSrc ? "block" : "none";
+            overlayCustomPicture.src = pictureSrc || "";
+        }
+
         if (summaryText) summaryText.textContent = !currentCustomization.text || currentCustomization.text.trim() === "" ? "None" : currentCustomization.text;
-        if (summaryGraphic) summaryGraphic.textContent = currentCustomization.graphic ? `Design ${currentCustomization.graphic.replace('design_', '')}` : "None";
+        if (summaryGraphic) {
+            const graphic = currentCustomization.graphic ? `Design ${currentCustomization.graphic.replace('design_', '')}` : "";
+            const picture = currentCustomization.customPicture ? "Custom picture" : "";
+            summaryGraphic.textContent = [graphic, picture].filter(Boolean).join(" + ") || "None";
+        }
+        if (removeCustomPictureBtn) {
+            removeCustomPictureBtn.hidden = !currentCustomization.customPicture;
+        }
     };
 
     const getSavedDesigns = () => {
@@ -306,6 +329,110 @@ document.addEventListener("DOMContentLoaded", () => {
             setTimeout(() => { toast.style.display = "none"; }, 300);
         }, 3500);
     };
+
+    const MAX_CUSTOM_PICTURE_BYTES = 2 * 1024 * 1024;
+    const MAX_CUSTOM_PICTURE_DIMENSION = 1500;
+
+    const setCustomPictureError = (message) => {
+        if (customPictureError) customPictureError.textContent = message;
+    };
+
+    const prepareCustomPicture = async (file) => {
+        if (file.size === 0) throw new Error("The selected file is empty.");
+        const extension = file.name.split(".").pop().toLowerCase();
+        const validJpeg = file.type === "image/jpeg" && ["jpg", "jpeg"].includes(extension);
+        const validPng = file.type === "image/png" && extension === "png";
+        if (!validJpeg && !validPng) {
+            throw new Error("Only JPG and PNG files are allowed.");
+        }
+        if (file.size > MAX_CUSTOM_PICTURE_BYTES) {
+            throw new Error("File is too large. Maximum size is 2 MB.");
+        }
+
+        let bitmap;
+        try {
+            bitmap = await createImageBitmap(file);
+            const scale = Math.min(1, MAX_CUSTOM_PICTURE_DIMENSION / Math.max(bitmap.width, bitmap.height));
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+            canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+            canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+            const blob = await new Promise((resolve) => canvas.toBlob(resolve, file.type));
+            if (!blob) throw new Error("Unable to process this image. Please choose a valid JPG or PNG image.");
+            if (blob.size > MAX_CUSTOM_PICTURE_BYTES) {
+                throw new Error("File is too large. Maximum size is 2 MB.");
+            }
+            return { blob, resized: scale < 1 };
+        } catch (error) {
+            if (error instanceof Error && error.message.startsWith("File is too large")) throw error;
+            if (error instanceof Error && error.message.startsWith("Unable to process")) throw error;
+            throw new Error("This image file is empty or corrupted. Please choose a valid JPG or PNG image.");
+        } finally {
+            if (bitmap) bitmap.close();
+        }
+    };
+
+    if (uploadCustomPictureBtn && customPictureInput) {
+        uploadCustomPictureBtn.addEventListener("click", () => customPictureInput.click());
+        customPictureInput.addEventListener("change", async () => {
+            const file = customPictureInput.files && customPictureInput.files[0];
+            customPictureInput.value = "";
+            if (!file) return;
+
+            setCustomPictureError("");
+            if (customPictureNotice) customPictureNotice.textContent = "";
+            if (customPictureProgress) customPictureProgress.hidden = true;
+            uploadCustomPictureBtn.disabled = true;
+            if (removeCustomPictureBtn) removeCustomPictureBtn.disabled = true;
+
+            try {
+                const prepared = await prepareCustomPicture(file);
+                if (customPictureProgress) customPictureProgress.hidden = false;
+                if (customPictureProgressBar) customPictureProgressBar.value = 0;
+                if (customPictureProgressLabel) customPictureProgressLabel.textContent = "Preparing picture";
+
+                const pictureSrc = await new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.addEventListener("progress", (event) => {
+                        if (!event.lengthComputable) return;
+                        const percent = Math.round((event.loaded / event.total) * 100);
+                        if (customPictureProgressBar) customPictureProgressBar.value = percent;
+                        if (customPictureProgressLabel) customPictureProgressLabel.textContent = `Preparing ${percent}%`;
+                    });
+                    reader.addEventListener("load", () => {
+                        if (typeof reader.result === "string") resolve(reader.result);
+                        else reject(new Error("Unable to process this image."));
+                    });
+                    reader.addEventListener("error", () => reject(new Error("Unable to process this image.")));
+                    reader.readAsDataURL(prepared.blob);
+                });
+
+                currentCustomization.customPicture = { src: pictureSrc };
+                syncUIWithCurrentView();
+                if (customPictureNotice && prepared.resized) {
+                    customPictureNotice.textContent = "Image was resized so its longest side is 1500 px.";
+                }
+                if (customPictureProgressBar) customPictureProgressBar.value = 100;
+                if (customPictureProgressLabel) customPictureProgressLabel.textContent = "Picture ready";
+            } catch (error) {
+                setCustomPictureError(error.message || "Unable to prepare this image.");
+                if (customPictureProgress) customPictureProgress.hidden = true;
+            } finally {
+                uploadCustomPictureBtn.disabled = false;
+                if (removeCustomPictureBtn) removeCustomPictureBtn.disabled = false;
+            }
+        });
+    }
+
+    if (removeCustomPictureBtn) {
+        removeCustomPictureBtn.addEventListener("click", () => {
+            currentCustomization.customPicture = null;
+            if (customPictureProgress) customPictureProgress.hidden = true;
+            setCustomPictureError("");
+            if (customPictureNotice) customPictureNotice.textContent = "";
+            syncUIWithCurrentView();
+        });
+    }
 
     selectButtons.forEach(btn => {
         btn.addEventListener("click", () => {
@@ -430,7 +557,14 @@ document.addEventListener("DOMContentLoaded", () => {
         currentProductType = state.productType;
         currentSize = state.size;
         currentColor = state.color;
-        currentCustomization = state.customization || { text: '', position: 'center', graphic: '', graphicSrc: '' };
+        currentCustomization = {
+            text: '',
+            position: 'center',
+            graphic: '',
+            graphicSrc: '',
+            customPicture: null,
+            ...(state.customization || {})
+        };
 
         sizeButtons.forEach(b => {
             if (b.getAttribute("data-size") === currentSize) b.classList.add("active");
@@ -559,7 +693,7 @@ document.addEventListener("DOMContentLoaded", () => {
         resetDesignBtn.addEventListener("click", () => {
             currentSize = 'S';
             currentColor = 'white';
-            currentCustomization = { text: '', position: 'center', graphic: '', graphicSrc: '' };
+            currentCustomization = { text: '', position: 'center', graphic: '', graphicSrc: '', customPicture: null };
 
             if (drawingCanvas && drawingCtx) {
                 drawingCtx.clearRect(0, 0, drawingCanvas.width, drawingCanvas.height);

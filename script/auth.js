@@ -15,7 +15,6 @@ document.addEventListener("DOMContentLoaded", function () {
         return JSON.parse(localStorage.getItem(USERS_KEY)) || [];
     };
 
-    // Sign Up
     const signupForm = document.getElementById("signupForm");
     if (signupForm) {
         const emailField = document.getElementById("email");
@@ -83,7 +82,7 @@ document.addEventListener("DOMContentLoaded", function () {
             }
 
             const users = getUsers();
-            if (email === demoUser.email || users.some(function (u) { return u.email === email; })) {
+            if (email === demoUser.email || users.some(function (user) { return user.email === email; })) {
                 setFieldError(emailField, emailError, "This email is already registered.");
                 showAuthMessage("Please fix the errors below.", "error");
                 emailField.focus();
@@ -92,7 +91,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
             users.push({ fullname: fullname, email: email, password: password });
             localStorage.setItem(USERS_KEY, JSON.stringify(users));
-            
+
             const successModal = document.getElementById("success-modal");
             if (successModal) successModal.classList.add("show");
             setTimeout(function () {
@@ -101,7 +100,6 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     }
 
-    // Login
     const loginForm = document.getElementById("loginForm");
     if (loginForm) {
         loginForm.addEventListener("submit", function (event) {
@@ -109,10 +107,9 @@ document.addEventListener("DOMContentLoaded", function () {
 
             const email = document.getElementById("email").value.trim().toLowerCase();
             const password = document.getElementById("password").value;
-
-             const allUsers = [demoUser].concat(getUsers());
-            const user = allUsers.find(function (u) {
-                return u.email === email && u.password === password;
+            const allUsers = [demoUser].concat(getUsers());
+            const user = allUsers.find(function (entry) {
+                return entry.email === email && entry.password === password;
             });
 
             if (user) {
