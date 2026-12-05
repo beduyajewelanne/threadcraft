@@ -1,7 +1,5 @@
 document.addEventListener("DOMContentLoaded", function () {
-    const USERS_KEY = "threadcraft_users";
     const SESSION_KEY = "threadcraft_current_user";
-    const demoUser = { fullname: "Customer", email: "customer@gmail.com", password: "customer1" };
 
     const authMessage = document.getElementById("auth-message");
 
@@ -11,8 +9,31 @@ document.addEventListener("DOMContentLoaded", function () {
         authMessage.className = "auth-message show " + type;
     };
 
-    const getUsers = () => {
-        return JSON.parse(localStorage.getItem(USERS_KEY)) || [];
+    const requestAuthApi = async function (endpoint, body) {
+        let response;
+        try {
+            response = await fetch(endpoint, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(body)
+            });
+        } catch {
+            throw new Error("ThreadCraft server is unreachable. Run `npm start` in the project folder, then open http://localhost:3000.");
+        }
+
+        const apiUrl = new URL(endpoint, window.location.href);
+        const contentType = response.headers.get("content-type") || "";
+        if (!contentType.toLowerCase().includes("application/json")) {
+            throw new Error(`The authentication API at ${apiUrl.origin} returned HTTP ${response.status} instead of JSON. Run \`npm start\` and open http://localhost:3000.`);
+        }
+
+        let result;
+        try {
+            result = await response.json();
+        } catch {
+            throw new Error(`The authentication API at ${apiUrl.origin} returned an invalid response. Run \`npm start\` and open http://localhost:3000.`);
+        }
+        return { response: response, result: result };
     };
 
     const signupForm = document.getElementById("signupForm");
@@ -56,7 +77,7 @@ document.addEventListener("DOMContentLoaded", function () {
             setFieldError(emailField, emailError, "");
         });
 
-        signupForm.addEventListener("submit", function (event) {
+        signupForm.addEventListener("submit", async function (event) {
             event.preventDefault();
 
             const fullname = document.getElementById("fullname").value.trim();
@@ -81,48 +102,56 @@ document.addEventListener("DOMContentLoaded", function () {
                 return;
             }
 
-            const users = getUsers();
-            if (email === demoUser.email || users.some(function (user) { return user.email === email; })) {
-                setFieldError(emailField, emailError, "This email is already registered.");
-                showAuthMessage("Please fix the errors below.", "error");
-                emailField.focus();
-                return;
+            try {
+                const { response, result } = await requestAuthApi("/api/signup", {
+                    fullname: fullname,
+                    email: email,
+                    password: password
+                });
+                if (!response.ok) {
+                    if (response.status === 409) {
+                        setFieldError(emailField, emailError, result && result.error);
+                        emailField.focus();
+                    }
+                    showAuthMessage(result && result.error || "Unable to create your account.", "error");
+                    return;
+                }
+
+                const successModal = document.getElementById("success-modal");
+                if (successModal) successModal.classList.add("show");
+                setTimeout(function () {
+                    window.location.href = "login.html";
+                }, 2000);
+            } catch (error) {
+                showAuthMessage(error.message || "Unable to create your account.", "error");
             }
-
-            users.push({ fullname: fullname, email: email, password: password });
-            localStorage.setItem(USERS_KEY, JSON.stringify(users));
-
-            const successModal = document.getElementById("success-modal");
-            if (successModal) successModal.classList.add("show");
-            setTimeout(function () {
-                window.location.href = "login.html";
-            }, 2000);
         });
     }
 
     const loginForm = document.getElementById("loginForm");
     if (loginForm) {
-        loginForm.addEventListener("submit", function (event) {
+        loginForm.addEventListener("submit", async function (event) {
             event.preventDefault();
 
             const email = document.getElementById("email").value.trim().toLowerCase();
             const password = document.getElementById("password").value;
-            const allUsers = [demoUser].concat(getUsers());
-            const user = allUsers.find(function (entry) {
-                return entry.email === email && entry.password === password;
-            });
+            try {
+                const { response, result } = await requestAuthApi("/api/login", {
+                    email: email,
+                    password: password
+                });
+                if (!response.ok) {
+                    showAuthMessage(result && result.error || "Invalid email or password.", "error");
+                    return;
+                }
 
-            if (user) {
-                localStorage.setItem(SESSION_KEY, JSON.stringify({
-                    fullname: user.fullname,
-                    email: user.email
-                }));
+                localStorage.setItem(SESSION_KEY, JSON.stringify(result));
                 showAuthMessage("Login successful! Redirecting...", "success");
                 setTimeout(function () {
                     window.location.href = "../customer.html";
                 }, 1000);
-            } else {
-                showAuthMessage("Invalid email or password.", "error");
+            } catch (error) {
+                showAuthMessage(error.message || "Unable to log in.", "error");
             }
         });
     }

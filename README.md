@@ -27,7 +27,7 @@ How to Run the Prototype
 - Install Node.js, open the project folder in a terminal, and run `npm install`.
 - Start the app with `npm start`, then open `http://localhost:3000`.
 - Select a garment (Classic T-Shirt or Pullover Hoodie), customize the size, fabric color, custom text, graphics, custom picture, or freehand drawings, and save or view your designs.
-- Custom pictures are checked and resized in the browser, then kept in browser storage; they are not uploaded to the server or protected by server-side ownership checks.
+- Custom pictures are uploaded to the server, validated and re-encoded as JPG or PNG, and stored privately for the signed-in account. Run the app with `npm start` and use `http://localhost:3000`; opening the HTML files directly or using a separate static-file server will not connect to the login or upload API.
 
 Team Members and Responsibilities
 

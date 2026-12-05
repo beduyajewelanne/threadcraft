@@ -11,9 +11,20 @@ const ROOT = __dirname;
 const PRIVATE_DIR = process.env.THREADCRAFT_DATA_DIR || path.join(ROOT, ".threadcraft-data");
 const UPLOADS_DIR = path.join(PRIVATE_DIR, "uploads");
 const USERS_FILE = path.join(PRIVATE_DIR, "users.json");
+const PRIVATE_DIR_RELATIVE = path.relative(ROOT, PRIVATE_DIR);
+const PRIVATE_DIR_IS_PUBLIC = !path.isAbsolute(PRIVATE_DIR_RELATIVE)
+    && PRIVATE_DIR_RELATIVE !== ".."
+    && !PRIVATE_DIR_RELATIVE.startsWith(`..${path.sep}`);
+const PRIVATE_URL_PREFIX = PRIVATE_DIR_IS_PUBLIC
+    ? `/${PRIVATE_DIR_RELATIVE.split(path.sep).join("/")}`
+    : null;
 const MAX_UPLOAD_SIZE = 2 * 1024 * 1024;
 const scrypt = promisify(crypto.scrypt);
 const sessionSecret = process.env.SESSION_SECRET || crypto.randomBytes(32).toString("hex");
+
+if (PRIVATE_DIR_IS_PUBLIC && (!PRIVATE_DIR_RELATIVE || PRIVATE_DIR_RELATIVE === ".")) {
+    throw new Error("THREADCRAFT_DATA_DIR must not be the application root.");
+}
 
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
@@ -205,13 +216,6 @@ app.post("/api/images", requireLogin, (req, res, next) => {
         return res.status(400).json({ error: "The selected file is empty." });
     }
 
-    const extension = path.extname(req.file.originalname).toLowerCase();
-    const allowedExtension = [".jpg", ".jpeg", ".png"].includes(extension);
-    const allowedMimeType = ["image/jpeg", "image/png"].includes(req.file.mimetype);
-    if (!allowedExtension || !allowedMimeType) {
-        return res.status(415).json({ error: "Only JPG and PNG files are allowed." });
-    }
-
     try {
         const image = sharp(req.file.buffer, { limitInputPixels: 40000000, failOn: "error" });
         let metadata;
@@ -222,7 +226,14 @@ app.post("/api/images", requireLogin, (req, res, next) => {
                 error: "This image file is empty or corrupted. Please choose a valid JPG or PNG image."
             });
         }
-        if (!["jpeg", "png"].includes(metadata.format) || (metadata.pages || 1) !== 1) {
+        const formats = {
+            jpeg: { extensions: [".jpg", ".jpeg"], mimeType: "image/jpeg", extension: ".jpg" },
+            png: { extensions: [".png"], mimeType: "image/png", extension: ".png" }
+        };
+        const detectedFormat = formats[metadata.format];
+        const extension = path.extname(req.file.originalname).toLowerCase();
+        if (!detectedFormat || !detectedFormat.extensions.includes(extension)
+            || req.file.mimetype !== detectedFormat.mimeType || (metadata.pages || 1) !== 1) {
             return res.status(415).json({ error: "Only JPG and PNG files are allowed." });
         }
 
@@ -246,10 +257,9 @@ app.post("/api/images", requireLogin, (req, res, next) => {
 
         const id = crypto.randomUUID();
         const userDirectory = path.join(UPLOADS_DIR, req.session.user.id);
-        const fileExtension = metadata.format === "jpeg" ? ".jpg" : ".png";
         try {
             fs.mkdirSync(userDirectory, { recursive: true });
-            fs.writeFileSync(path.join(userDirectory, `${id}${fileExtension}`), output, { flag: "wx" });
+            fs.writeFileSync(path.join(userDirectory, `${id}${detectedFormat.extension}`), output, { flag: "wx" });
         } catch (error) {
             console.error("Could not save uploaded image:", error);
             return res.status(500).json({ error: "Unable to save your image right now." });
@@ -284,7 +294,25 @@ app.get("/api/images/:id", requireLogin, (req, res) => {
     });
 });
 
-app.use(express.static(ROOT, { dotfiles: "deny" }));
+app.use((req, res, next) => {
+    if (!PRIVATE_URL_PREFIX) return next();
+
+    let requestPath;
+    try {
+        requestPath = decodeURIComponent(req.path).replace(/\\/g, "/");
+    } catch {
+        return res.sendStatus(400);
+    }
+
+    const normalizedPath = path.posix.normalize(requestPath).toLowerCase();
+    const privatePrefix = path.posix.normalize(PRIVATE_URL_PREFIX).toLowerCase();
+    if (normalizedPath === privatePrefix || normalizedPath.startsWith(`${privatePrefix}/`)) {
+        return res.sendStatus(404);
+    }
+    next();
+});
+
+app.use(express.static(ROOT, { dotfiles: "deny", extensions: false }));
 
 app.use((error, req, res, next) => {
     console.error("Request failed:", error);
@@ -293,7 +321,7 @@ app.use((error, req, res, next) => {
 });
 
 const port = Number(process.env.PORT) || 3000;
-const host = process.env.HOST || "127.0.0.1";
+const host = process.env.HOST || "localhost";
 
 async function startServer() {
     await seedDemoUser();

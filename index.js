@@ -1,10 +1,26 @@
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
     const isCustomerPage = document.body.classList.contains("customer-page");
-    const currentUser = JSON.parse(localStorage.getItem("threadcraft_current_user"));
+    let currentUser = null;
+    try {
+        currentUser = JSON.parse(localStorage.getItem("threadcraft_current_user"));
+    } catch {
+        localStorage.removeItem("threadcraft_current_user");
+    }
 
-    if (isCustomerPage && !currentUser) {
-        window.location.href = "index.html";
-        return;
+    if (isCustomerPage) {
+        try {
+            const response = await fetch("/api/me");
+            if (!response.ok) {
+                localStorage.removeItem("threadcraft_current_user");
+                window.location.href = "index.html";
+                return;
+            }
+            currentUser = await response.json();
+            localStorage.setItem("threadcraft_current_user", JSON.stringify(currentUser));
+        } catch {
+            window.location.href = "index.html";
+            return;
+        }
     }
 
     const catalogView = document.getElementById("product-catalog");
@@ -330,47 +346,40 @@ document.addEventListener("DOMContentLoaded", () => {
         }, 3500);
     };
 
-    const MAX_CUSTOM_PICTURE_BYTES = 2 * 1024 * 1024;
-    const MAX_CUSTOM_PICTURE_DIMENSION = 1500;
-
     const setCustomPictureError = (message) => {
         if (customPictureError) customPictureError.textContent = message;
     };
 
-    const prepareCustomPicture = async (file) => {
-        if (file.size === 0) throw new Error("The selected file is empty.");
-        const extension = file.name.split(".").pop().toLowerCase();
-        const validJpeg = file.type === "image/jpeg" && ["jpg", "jpeg"].includes(extension);
-        const validPng = file.type === "image/png" && extension === "png";
-        if (!validJpeg && !validPng) {
-            throw new Error("Only JPG and PNG files are allowed.");
-        }
-        if (file.size > MAX_CUSTOM_PICTURE_BYTES) {
-            throw new Error("File is too large. Maximum size is 2 MB.");
-        }
-
-        let bitmap;
-        try {
-            bitmap = await createImageBitmap(file);
-            const scale = Math.min(1, MAX_CUSTOM_PICTURE_DIMENSION / Math.max(bitmap.width, bitmap.height));
-            const canvas = document.createElement("canvas");
-            canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-            canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-            canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-            const blob = await new Promise((resolve) => canvas.toBlob(resolve, file.type));
-            if (!blob) throw new Error("Unable to process this image. Please choose a valid JPG or PNG image.");
-            if (blob.size > MAX_CUSTOM_PICTURE_BYTES) {
-                throw new Error("File is too large. Maximum size is 2 MB.");
+    const uploadCustomPicture = (file) => new Promise((resolve, reject) => {
+        const request = new XMLHttpRequest();
+        const formData = new FormData();
+        formData.append("picture", file, file.name);
+        request.open("POST", "/api/images");
+        request.withCredentials = true;
+        request.upload.addEventListener("progress", (event) => {
+            if (!event.lengthComputable) return;
+            const percent = Math.round((event.loaded / event.total) * 100);
+            if (customPictureProgressBar) customPictureProgressBar.value = percent;
+            if (customPictureProgressLabel) customPictureProgressLabel.textContent = `Uploading ${percent}%`;
+        });
+        request.addEventListener("load", () => {
+            let result = {};
+            try {
+                result = JSON.parse(request.responseText);
+            } catch {
+                reject(new Error("Unable to upload this image right now."));
+                return;
             }
-            return { blob, resized: scale < 1 };
-        } catch (error) {
-            if (error instanceof Error && error.message.startsWith("File is too large")) throw error;
-            if (error instanceof Error && error.message.startsWith("Unable to process")) throw error;
-            throw new Error("This image file is empty or corrupted. Please choose a valid JPG or PNG image.");
-        } finally {
-            if (bitmap) bitmap.close();
-        }
-    };
+            if (!result || typeof result !== "object" || request.status !== 201 || typeof result.url !== "string") {
+                reject(new Error(result && result.error || "Unable to upload this image right now."));
+                return;
+            }
+            resolve(result);
+        });
+        request.addEventListener("error", () => reject(new Error("Unable to connect to the server.")));
+        request.addEventListener("abort", () => reject(new Error("The image upload was cancelled.")));
+        request.send(formData);
+    });
 
     if (uploadCustomPictureBtn && customPictureInput) {
         uploadCustomPictureBtn.addEventListener("click", () => customPictureInput.click());
@@ -386,36 +395,17 @@ document.addEventListener("DOMContentLoaded", () => {
             if (removeCustomPictureBtn) removeCustomPictureBtn.disabled = true;
 
             try {
-                const prepared = await prepareCustomPicture(file);
                 if (customPictureProgress) customPictureProgress.hidden = false;
                 if (customPictureProgressBar) customPictureProgressBar.value = 0;
-                if (customPictureProgressLabel) customPictureProgressLabel.textContent = "Preparing picture";
-
-                const pictureSrc = await new Promise((resolve, reject) => {
-                    const reader = new FileReader();
-                    reader.addEventListener("progress", (event) => {
-                        if (!event.lengthComputable) return;
-                        const percent = Math.round((event.loaded / event.total) * 100);
-                        if (customPictureProgressBar) customPictureProgressBar.value = percent;
-                        if (customPictureProgressLabel) customPictureProgressLabel.textContent = `Preparing ${percent}%`;
-                    });
-                    reader.addEventListener("load", () => {
-                        if (typeof reader.result === "string") resolve(reader.result);
-                        else reject(new Error("Unable to process this image."));
-                    });
-                    reader.addEventListener("error", () => reject(new Error("Unable to process this image.")));
-                    reader.readAsDataURL(prepared.blob);
-                });
-
-                currentCustomization.customPicture = { src: pictureSrc };
+                if (customPictureProgressLabel) customPictureProgressLabel.textContent = "Uploading picture";
+                const uploadedPicture = await uploadCustomPicture(file);
+                currentCustomization.customPicture = { src: uploadedPicture.url };
                 syncUIWithCurrentView();
-                if (customPictureNotice && prepared.resized) {
-                    customPictureNotice.textContent = "Image was resized so its longest side is 1500 px.";
-                }
+                if (customPictureNotice) customPictureNotice.textContent = "This picture is private to your account.";
                 if (customPictureProgressBar) customPictureProgressBar.value = 100;
-                if (customPictureProgressLabel) customPictureProgressLabel.textContent = "Picture ready";
+                if (customPictureProgressLabel) customPictureProgressLabel.textContent = "Upload complete";
             } catch (error) {
-                setCustomPictureError(error.message || "Unable to prepare this image.");
+                setCustomPictureError(error.message || "Unable to upload this image.");
                 if (customPictureProgress) customPictureProgress.hidden = true;
             } finally {
                 uploadCustomPictureBtn.disabled = false;
@@ -655,9 +645,15 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     if (logoutBtn) {
-        logoutBtn.addEventListener("click", () => {
-            localStorage.removeItem("threadcraft_current_user");
-            window.location.href = "index.html";
+        logoutBtn.addEventListener("click", async () => {
+            try {
+                const response = await fetch("/api/logout", { method: "POST" });
+                if (!response.ok) throw new Error("Unable to log out. Please try again.");
+                localStorage.removeItem("threadcraft_current_user");
+                window.location.href = "index.html";
+            } catch (error) {
+                showToast(error.message || "Unable to log out. Please try again.");
+            }
         });
     }
 
