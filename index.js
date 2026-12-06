@@ -51,12 +51,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     const graphicPriceElem = document.getElementById("graphic-price");
     const totalPriceElem = document.getElementById("total-price");
     
-    const summaryApparel = document.getElementById("summary-apparel");
-    const summarySize = document.getElementById("summary-size");
-    const summaryColor = document.getElementById("summary-color");
-    const summaryText = document.getElementById("summary-text");
-    const summaryGraphic = document.getElementById("summary-graphic");
-    const summaryPrice = document.getElementById("summary-price");
+    let summaryApparel = document.getElementById("summary-apparel");
+    let summarySize = document.getElementById("summary-size");
+    let summaryColor = document.getElementById("summary-color");
+    let summaryText = document.getElementById("summary-text");
+    let summaryGraphic = document.getElementById("summary-graphic");
+    let summaryPrice = document.getElementById("summary-price");
+    let summaryPosition = document.getElementById("summary-position");
+    let summaryDrawing = document.getElementById("summary-drawing");
 
     const rotateBtn = document.getElementById("rotate-btn");
     const sizeButtons = document.querySelectorAll(".size-card-btn");
@@ -106,8 +108,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     const resetDesignBtn = document.getElementById("reset-design");
 
     let savedPanel = document.getElementById("saved-panel") || document.getElementById("saved-designs-panel");
-    const savedList = document.getElementById("saved-list") || document.getElementById("saved-designs-list");
-    const closeSavedBtn = document.getElementById("close-saved") || document.getElementById("close-saved-panel");
+    let savedList = document.getElementById("saved-list") || document.getElementById("saved-designs-list");
+    let closeSavedBtn = document.getElementById("close-saved") || document.getElementById("close-saved-panel");
     const cartBtn = document.getElementById("cart-btn") || document.querySelector(".cart-btn");
     const logoutBtn = document.getElementById("logout-btn") || document.querySelector(".logout-btn");
 
@@ -279,6 +281,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
 
         if (textPositionSelect && overlayText) {
+            if (textPositionSelect.value !== currentCustomization.position) {
+                textPositionSelect.value = currentCustomization.position || "center";
+            }
             currentCustomization.position = textPositionSelect.value;
             if (currentCustomization.position === 'top') {
                 overlayText.style.top = "20%";
@@ -311,6 +316,14 @@ document.addEventListener("DOMContentLoaded", async () => {
             const picture = currentCustomization.customPicture ? "Custom picture" : "";
             summaryGraphic.textContent = [graphic, picture].filter(Boolean).join(" + ") || "None";
         }
+        if (summaryPosition) {
+            summaryPosition.textContent = currentCustomization.position
+                ? currentCustomization.position.charAt(0).toUpperCase() + currentCustomization.position.slice(1)
+                : "Center";
+        }
+        if (summaryDrawing) {
+            summaryDrawing.textContent = drawingCanvas && !isCanvasBlank(drawingCanvas) ? "Included" : "None";
+        }
         if (removeCustomPictureBtn) {
             removeCustomPictureBtn.hidden = !currentCustomization.customPicture;
         }
@@ -326,8 +339,305 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     const updateCartCount = () => {
         const badge = document.getElementById("cart-count") || (cartBtn ? cartBtn.querySelector("span") : null);
-        if (badge) badge.textContent = getSavedDesigns().length;
+        if (badge) badge.textContent = getDesignHistory().length;
     };
+
+    const historyKey = currentUser ? `threadcraft_history_${currentUser.email}` : "threadcraft_guest_history";
+
+    const getDesignHistory = () => {
+        try {
+            return JSON.parse(localStorage.getItem(historyKey)) || [];
+        } catch {
+            return [];
+        }
+    };
+
+    const persistDesignHistory = (history) => {
+        const serializedHistory = JSON.stringify(history);
+        localStorage.setItem(historyKey, serializedHistory);
+        localStorage.setItem(designsKey, serializedHistory);
+    };
+
+    const saveDesignHistory = (design) => {
+        const history = getDesignHistory();
+        const entry = {
+            ...design,
+            id: design.id || crypto.randomUUID(),
+            createdAt: design.createdAt || new Date().toISOString(),
+            favorite: Boolean(design.favorite)
+        };
+        const existingIndex = history.findIndex(item => item.id === entry.id);
+        if (existingIndex >= 0) history[existingIndex] = entry;
+        else history.unshift(entry);
+        persistDesignHistory(history);
+        return entry;
+    };
+
+    const hasDesignHistory = localStorage.getItem(historyKey) !== null;
+    const legacyCartDesigns = hasDesignHistory ? [] : getSavedDesigns();
+    if (legacyCartDesigns.length > 0) {
+        const history = getDesignHistory();
+        legacyCartDesigns.forEach(design => {
+            const alreadyInHistory = design.id && history.some(entry => entry.id === design.id);
+            if (!alreadyInHistory) {
+                history.push({
+                    ...design,
+                    id: design.id || `${Date.now()}-${Math.random()}`,
+                    createdAt: design.createdAt || new Date().toISOString(),
+                    favorite: Boolean(design.favorite)
+                });
+            }
+        });
+        persistDesignHistory(history);
+    } else if (hasDesignHistory) {
+        persistDesignHistory(getDesignHistory());
+    }
+
+    const catalogProducts = [
+        { type: "tshirt", name: "Classic T-Shirt", price: 350, image: "image/product/2D_product_plain_white_tshirt.png" },
+        { type: "hoodie", name: "Pullover Hoodie", price: 650, image: "image/product/2D_product_plain_white_hoodie.png" }
+    ];
+
+    let catalogType = "all";
+    let activeSavedTab = "history";
+
+    const catalogToolbar = document.createElement("div");
+    catalogToolbar.className = "catalog-toolbar";
+    catalogToolbar.innerHTML = `
+        <div class="catalog-type-switch" aria-label="Garment type">
+            <button type="button" data-catalog-type="all" class="active">All</button>
+            <button type="button" data-catalog-type="tshirt">T-Shirt</button>
+            <button type="button" data-catalog-type="hoodie">Hoodie</button>
+        </div>
+        <input type="search" id="catalog-search" placeholder="Search products by name" aria-label="Search products">
+        <select id="catalog-price-filter" aria-label="Filter by price">
+            <option value="all">All prices</option>
+            <option value="under500">Under ₱500</option>
+            <option value="500to700">₱500–₱700</option>
+        </select>
+        <button type="button" id="clear-catalog-filter" class="clear-filter-btn">Clear filters</button>
+    `;
+    const catalogGridContainer = document.querySelector(".catalog-grid-container");
+    if (catalogGridContainer) catalogGridContainer.prepend(catalogToolbar);
+
+    const productGrid = document.querySelector(".catalog-grid-container .product-grid");
+    const catalogSearch = document.getElementById("catalog-search");
+    const catalogPriceFilter = document.getElementById("catalog-price-filter");
+    const clearCatalogFilter = document.getElementById("clear-catalog-filter");
+
+    const renderCatalog = () => {
+        if (!productGrid) return;
+        const query = catalogSearch ? catalogSearch.value.trim().toLowerCase() : "";
+        const priceFilter = catalogPriceFilter ? catalogPriceFilter.value : "all";
+        let visibleCount = 0;
+
+        productGrid.querySelectorAll(".product-card").forEach(card => {
+            const type = card.dataset.product;
+            const product = catalogProducts.find(item => item.type === type);
+            if (!product) {
+                card.hidden = true;
+                return;
+            }
+
+            const nameMatches = !query || product.name.toLowerCase().includes(query);
+            const priceMatches = priceFilter === "all"
+                || (priceFilter === "under500" && product.price < 500)
+                || (priceFilter === "500to700" && product.price >= 500 && product.price <= 700);
+            const typeMatches = catalogType === "all" || type === catalogType;
+            const visible = typeMatches && nameMatches && priceMatches;
+            card.hidden = !visible;
+            if (visible) visibleCount++;
+
+            if (!card.querySelector(".view-product-btn")) {
+                const viewButton = document.createElement("button");
+                viewButton.type = "button";
+                viewButton.className = "view-product-btn";
+                viewButton.dataset.type = type;
+                viewButton.textContent = "View";
+                const customizeButton = card.querySelector(".select-product-btn");
+                if (customizeButton) card.querySelector(".product-info").insertBefore(viewButton, customizeButton);
+            }
+        });
+
+        let emptyMessage = productGrid.querySelector(".catalog-empty");
+        if (visibleCount === 0) {
+            if (!emptyMessage) {
+                emptyMessage = document.createElement("p");
+                emptyMessage.className = "catalog-empty";
+                productGrid.appendChild(emptyMessage);
+            }
+            emptyMessage.textContent = "No products found";
+            emptyMessage.hidden = false;
+        } else if (emptyMessage) {
+            emptyMessage.hidden = true;
+        }
+
+        productGrid.querySelectorAll(".view-product-btn").forEach(btn => {
+            if (btn.dataset.bound !== "true") {
+                btn.dataset.bound = "true";
+                btn.addEventListener("click", () => openProductDetails(btn.dataset.type));
+            }
+        });
+    };
+
+    const openCustomization = (type) => {
+        currentProductType = type;
+        catalogType = type;
+        catalogToolbar.querySelectorAll("[data-catalog-type]").forEach(button => {
+            button.classList.toggle("active", button.dataset.catalogType === type);
+        });
+        if (catalogView) catalogView.classList.add("studio-hidden");
+        if (customizationStudio) customizationStudio.classList.remove("studio-hidden");
+        const garmentSwitch = document.getElementById("garment-switch-btn");
+        if (garmentSwitch) garmentSwitch.textContent = type === "hoodie" ? "Switch to T-Shirt" : "Switch to Hoodie";
+        if (summaryApparel) summaryApparel.textContent = type === "hoodie" ? "Pullover Hoodie" : "Classic T-Shirt";
+        applyGarmentStyles();
+        updatePriceDisplay();
+    };
+
+    const productModal = document.createElement("div");
+    productModal.id = "product-detail-modal";
+    productModal.className = "modal-hidden";
+    productModal.innerHTML = `<div class="product-detail-card" role="dialog" aria-modal="true">
+        <button type="button" id="close-product-detail" aria-label="Close product details">×</button>
+        <div id="product-detail-content"></div>
+    </div>`;
+    document.body.appendChild(productModal);
+
+    const openProductDetails = (type) => {
+        const product = catalogProducts.find(item => item.type === type);
+        if (!product) return;
+        document.getElementById("product-detail-content").innerHTML = `
+            <img src="${product.image}" alt="${product.name}">
+            <h2>${product.name}</h2>
+            <p class="product-detail-price">₱${product.price.toFixed(2)}</p>
+            <button type="button" id="detail-customize-btn" class="select-product-btn" data-type="${product.type}">Customize</button>`;
+        productModal.classList.remove("modal-hidden");
+        document.getElementById("detail-customize-btn").addEventListener("click", () => {
+            productModal.classList.add("modal-hidden");
+            openCustomization(type);
+        });
+    };
+
+    document.getElementById("close-product-detail").addEventListener("click", () => productModal.classList.add("modal-hidden"));
+    productModal.addEventListener("click", event => {
+        if (event.target === productModal) productModal.classList.add("modal-hidden");
+    });
+
+    catalogToolbar.querySelectorAll("[data-catalog-type]").forEach(button => {
+        button.addEventListener("click", () => {
+            catalogType = button.dataset.catalogType;
+            catalogToolbar.querySelectorAll("[data-catalog-type]").forEach(item => item.classList.toggle("active", item === button));
+            renderCatalog();
+        });
+    });
+    if (catalogSearch) catalogSearch.addEventListener("input", renderCatalog);
+    if (catalogPriceFilter) catalogPriceFilter.addEventListener("change", renderCatalog);
+    if (clearCatalogFilter) {
+        clearCatalogFilter.addEventListener("click", () => {
+            if (catalogSearch) catalogSearch.value = "";
+            if (catalogPriceFilter) catalogPriceFilter.value = "all";
+            renderCatalog();
+        });
+    }
+    renderCatalog();
+
+    const previewHeader = document.getElementById("preview-header");
+    if (previewHeader) {
+        const garmentSwitch = document.createElement("button");
+        garmentSwitch.type = "button";
+        garmentSwitch.id = "garment-switch-btn";
+        garmentSwitch.textContent = currentProductType === "hoodie" ? "Switch to T-Shirt" : "Switch to Hoodie";
+        garmentSwitch.addEventListener("click", () => openCustomization(currentProductType === "hoodie" ? "tshirt" : "hoodie"));
+        previewHeader.appendChild(garmentSwitch);
+    }
+
+    if (!savedPanel) {
+        savedPanel = document.createElement("div");
+        savedPanel.id = "saved-panel";
+        savedPanel.className = "studio-hidden";
+        savedPanel.innerHTML = `
+            <div class="saved-panel-card">
+                <h3>Your Designs</h3>
+                <div class="saved-tabs">
+                    <button type="button" data-saved-tab="history" class="active">History</button>
+                    <button type="button" data-saved-tab="favorites">Favorites</button>
+                </div>
+                <div id="saved-list"></div>
+                <button type="button" id="close-saved">Close</button>
+            </div>`;
+        document.body.appendChild(savedPanel);
+        savedList = document.getElementById("saved-list");
+        closeSavedBtn = document.getElementById("close-saved");
+        closeSavedBtn.addEventListener("click", () => savedPanel.classList.add("studio-hidden"));
+        savedPanel.querySelectorAll("[data-saved-tab]").forEach(tab => {
+            tab.addEventListener("click", () => {
+                activeSavedTab = tab.dataset.savedTab;
+                savedPanel.querySelectorAll("[data-saved-tab]").forEach(item => item.classList.toggle("active", item === tab));
+                renderSavedDesigns();
+            });
+        });
+    }
+
+    const configurationSection = document.getElementById("configuration");
+    if (configurationSection) {
+        const summary = document.createElement("div");
+        summary.id = "design-summary";
+        summary.innerHTML = `
+            <h4>Design Summary</h4>
+            <dl>
+                <div><dt>Garment</dt><dd id="summary-apparel">Classic T-Shirt</dd></div>
+                <div><dt>Size</dt><dd id="summary-size">S</dd></div>
+                <div><dt>Color</dt><dd id="summary-color">White</dd></div>
+                <div><dt>Text</dt><dd id="summary-text">None</dd></div>
+                <div><dt>Text position</dt><dd id="summary-position">Center</dd></div>
+                <div><dt>Graphic/Picture</dt><dd id="summary-graphic">None</dd></div>
+                <div><dt>Drawing</dt><dd id="summary-drawing">None</dd></div>
+                <div><dt>Total price</dt><dd id="summary-price">₱350.00</dd></div>
+            </dl>`;
+        configurationSection.prepend(summary);
+        const exportButton = document.createElement("button");
+        exportButton.type = "button";
+        exportButton.id = "export-design";
+        exportButton.textContent = "Export Design (JSON)";
+        configurationSection.appendChild(exportButton);
+
+        exportButton.addEventListener("click", () => {
+            const summaryData = buildDesignSummary();
+            const blob = new Blob([JSON.stringify(summaryData, null, 2)], { type: "application/json" });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = `threadcraft-design-${new Date().toISOString().slice(0, 10)}.json`;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            URL.revokeObjectURL(url);
+        });
+    }
+
+    summaryApparel = document.getElementById("summary-apparel");
+    summarySize = document.getElementById("summary-size");
+    summaryColor = document.getElementById("summary-color");
+    summaryText = document.getElementById("summary-text");
+    summaryGraphic = document.getElementById("summary-graphic");
+    summaryPrice = document.getElementById("summary-price");
+    summaryPosition = document.getElementById("summary-position");
+    summaryDrawing = document.getElementById("summary-drawing");
+
+    const buildDesignSummary = () => ({
+        garmentType: currentProductType,
+        garmentName: currentProductType === "hoodie" ? "Pullover Hoodie" : "Classic T-Shirt",
+        size: currentSize,
+        color: currentColor,
+        text: currentCustomization.text || "",
+        textPosition: currentCustomization.position || "center",
+        graphic: currentCustomization.graphic || "",
+        picture: currentCustomization.customPicture ? currentCustomization.customPicture.src : "",
+        drawing: drawingCanvas && !isCanvasBlank(drawingCanvas) ? drawingCanvas.toDataURL("image/png") : "",
+        patternStyle: "",
+        totalPrice: totalPriceElem ? totalPriceElem.textContent : `₱${((prices[currentProductType] || 350)).toFixed(2)}`
+    });
 
     const showToast = (message) => {
         let toast = document.getElementById("toast");
@@ -540,8 +850,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     const openSavedDesign = (index) => {
-        const designs = getSavedDesigns();
-        const state = designs[index];
+        const designs = getDesignHistory();
+        const state = typeof index === "string"
+            ? getDesignHistory().find(design => design.id === index)
+            : designs[index];
         if (!state) return;
 
         currentProductType = state.productType;
@@ -591,12 +903,17 @@ document.addEventListener("DOMContentLoaded", async () => {
         showToast("Design loaded.");
     };
 
+    const openSavedDesignById = (id) => openSavedDesign(id);
+
     const renderSavedDesigns = () => {
         if (!savedList) return;
-        const designs = getSavedDesigns();
+        let designs = getDesignHistory();
+        if (activeSavedTab === "favorites") designs = designs.filter(design => design.favorite);
 
         if (designs.length === 0) {
-            savedList.innerHTML = "<p>No saved designs in cart yet.</p>";
+            savedList.innerHTML = activeSavedTab === "favorites"
+                ? "<p>No favorite designs yet.</p>"
+                : "<p>No design history yet.</p>";
             return;
         }
 
@@ -605,25 +922,38 @@ document.addEventListener("DOMContentLoaded", async () => {
                 <div>
                     <strong>${d.productType === "hoodie" ? "Pullover Hoodie" : "Classic T-Shirt"}</strong>
                     <p style="margin:4px 0; font-size:14px;">Size: ${d.size} | Color: ${d.color} | <strong>${d.price}</strong></p>
+                    ${d.createdAt ? `<small>${new Date(d.createdAt).toLocaleString()}</small>` : ""}
                 </div>
                 <div class="saved-item-actions">
-                    <button type="button" class="saved-open-btn" data-index="${index}" style="margin-right:4px; padding:4px 8px; cursor:pointer;">Open</button>
-                    <button type="button" class="saved-delete-btn" data-index="${index}" style="padding:4px 8px; background:#e74c3c; color:white; border:none; border-radius:4px; cursor:pointer;">Delete</button>
+                    <button type="button" class="favorite-btn" data-id="${d.id}" title="Toggle favorite">${d.favorite ? "♥" : "♡"}</button>
+                    <button type="button" class="saved-open-btn" data-id="${d.id}" style="margin-right:4px; padding:4px 8px; cursor:pointer;">Open</button>
+                    <button type="button" class="saved-delete-btn" data-id="${d.id}" style="padding:4px 8px; background:#e74c3c; color:white; border:none; border-radius:4px; cursor:pointer;">Delete</button>
                 </div>
             </div>
         `).join("");
 
         savedList.querySelectorAll(".saved-open-btn").forEach(btn => {
             btn.addEventListener("click", () => {
-                openSavedDesign(Number(btn.getAttribute("data-index")));
+                openSavedDesignById(btn.dataset.id);
+            });
+        });
+
+        savedList.querySelectorAll(".favorite-btn").forEach(btn => {
+            btn.addEventListener("click", () => {
+                const history = getDesignHistory();
+                const design = history.find(item => item.id === btn.dataset.id);
+                if (!design) return;
+                design.favorite = !design.favorite;
+                persistDesignHistory(history);
+                renderSavedDesigns();
+                showToast(design.favorite ? "Added to Favorites." : "Removed from Favorites.");
             });
         });
 
         savedList.querySelectorAll(".saved-delete-btn").forEach(btn => {
             btn.addEventListener("click", () => {
-                const list = getSavedDesigns();
-                list.splice(Number(btn.getAttribute("data-index")), 1);
-                localStorage.setItem(designsKey, JSON.stringify(list));
+                const history = getDesignHistory().filter(item => item.id !== btn.dataset.id);
+                persistDesignHistory(history);
                 renderSavedDesigns();
                 updateCartCount();
                 showToast("Design deleted.");
@@ -659,18 +989,20 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     if (saveDesignBtn) {
         saveDesignBtn.addEventListener("click", () => {
-            const designs = getSavedDesigns();
-            designs.push({
+            const design = {
+                id: typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
                 productType: currentProductType,
                 size: currentSize,
                 color: currentColor,
                 price: totalPriceElem ? totalPriceElem.textContent : "₱350.00",
                 customization: currentCustomization,
-                drawingData: drawingCanvas ? drawingCanvas.toDataURL() : null
-            });
-            localStorage.setItem(designsKey, JSON.stringify(designs));
+                drawingData: drawingCanvas ? drawingCanvas.toDataURL() : null,
+                createdAt: new Date().toISOString(),
+                favorite: false
+            };
+            saveDesignHistory(design);
             updateCartCount();
-            alert("Success! Your custom design has been saved to your cart.");
+            alert("Design saved and added to your dashboard history.");
             renderSavedDesigns();
             if (savedPanel) savedPanel.classList.remove("studio-hidden");
         });
