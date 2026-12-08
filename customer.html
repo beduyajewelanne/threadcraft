@@ -75,10 +75,15 @@
                         <div id="garment-container" style="width: 100%; height: 450px; display: flex; justify-content: center; align-items: center; position: relative;"></div>
                         
                         <div id="rotation-controls">
-                            <button type="button" id="rotate-btn" title="Toggle Auto-Rotate">
+                            <div class="view-toggle" role="group" aria-label="Preview view">
+                                <button type="button" id="view-2d-btn" aria-pressed="false">2D</button>
+                                <button type="button" id="view-3d-btn" aria-pressed="true">3D</button>
+                            </div>
+                            <button type="button" id="rotate-btn" title="Toggle Auto-Rotate" aria-label="Toggle auto-rotate">
                                 <img src="image/rotate.png" alt="Rotate" width="28" height="28">
                             </button>
                         </div>
+                        <p id="preview-hint">Drag the garment or use the arrow keys and rotation buttons.</p>
                     </div>
                 </div>
 
@@ -189,6 +194,7 @@
                 <section id="configuration">
                     <h3>7. Design Configuration</h3>
                     <button type="button" id="save-design">Save Design</button>
+                    <p id="save-status" role="status" aria-live="polite"></p>
                     <button type="button" id="load-design">Load Saved Design</button>
                     <button type="button" id="reset-design">Reset Design</button>
                 </section>

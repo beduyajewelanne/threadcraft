@@ -42,7 +42,17 @@ document.addEventListener("DOMContentLoaded", async () => {
         modelViewer.style.backgroundColor = "transparent";
         garmentContainer.appendChild(modelViewer);
     }
-    
+    if (modelViewer) modelViewer.setAttribute("camera-controls", "");
+
+    let garment2dPreview = document.getElementById("garment-2d-preview");
+    if (!garment2dPreview && garmentContainer) {
+        garment2dPreview = document.createElement("img");
+        garment2dPreview.id = "garment-2d-preview";
+        garment2dPreview.alt = "2D garment preview";
+        garment2dPreview.hidden = true;
+        garmentContainer.insertBefore(garment2dPreview, modelViewer || null);
+    }
+
     const currentPriceElem = document.getElementById("current-price");
     const basePriceElem = document.getElementById("base-price");
     const sizePriceElem = document.getElementById("size-price");
@@ -50,7 +60,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const textPriceElem = document.getElementById("text-price");
     const graphicPriceElem = document.getElementById("graphic-price");
     const totalPriceElem = document.getElementById("total-price");
-    
+
     let summaryApparel = document.getElementById("summary-apparel");
     let summarySize = document.getElementById("summary-size");
     let summaryColor = document.getElementById("summary-color");
@@ -61,6 +71,16 @@ document.addEventListener("DOMContentLoaded", async () => {
     let summaryDrawing = document.getElementById("summary-drawing");
 
     const rotateBtn = document.getElementById("rotate-btn");
+    const view2dBtn = document.getElementById("view-2d-btn");
+    const view3dBtn = document.getElementById("view-3d-btn");
+    const previewHint = document.getElementById("preview-hint");
+    const saveStatusElem = document.getElementById("save-status");
+    const clearSaveStatus = () => {
+        if (!saveStatusElem) return;
+        saveStatusElem.textContent = "";
+        saveStatusElem.removeAttribute("data-state");
+    };
+
     const sizeButtons = document.querySelectorAll(".size-card-btn");
     const colorButtons = document.querySelectorAll(".color-option");
     const customTextInput = document.getElementById("custom-text");
@@ -79,16 +99,24 @@ document.addEventListener("DOMContentLoaded", async () => {
         garmentContainer.style.position = "relative";
         overlayContainer = document.createElement("div");
         overlayContainer.id = "model-overlay-container";
-        overlayContainer.style.cssText = "position:absolute; top:50%; left:50%; transform:translate(-50%, -50%); width:180px; height:240px; pointer-events:none; display:flex; flex-direction:column; justify-content:center; align-items:center; z-index:10; text-align:center;";
-        
+        overlayContainer.style.cssText = "position:absolute; top:50%; left:50%; transform:translate(-50%, -50%); width:180px; height:240px; pointer-events:none; z-index:10; text-align:center;";
         overlayContainer.innerHTML = `
-            <div id="overlay-text" style="position:absolute; width:100%; font-weight:bold; font-size:16px; color:#1E232A; text-shadow:0 1px 2px rgba(255,255,255,0.9); word-break:break-all; top:50%; transform:translateY(-50%); transition: top 0.2s ease;"></div>
-            <img id="overlay-graphic" src="" style="max-width:90px; max-height:90px; object-fit:contain; display:none; position:absolute; top:40%; transform:translateY(-50%);" />
-            <img id="overlay-custom-picture" src="" alt="Your custom picture" style="max-width:90px; max-height:90px; object-fit:contain; display:none; position:absolute; top:50%; transform:translateY(-50%);" />
-            <img id="overlay-drawing" src="" style="max-width:90px; max-height:90px; object-fit:contain; display:none; position:absolute; top:65%; transform:translateY(-50%);" />
+            <div id="overlay-text"></div>
+            <img id="overlay-graphic" alt="Selected graphic" style="display:none;" />
+            <img id="overlay-custom-picture" alt="Your custom picture" style="display:none;" />
+            <img id="overlay-drawing" alt="Your freehand drawing" style="display:none;" />
         `;
         garmentContainer.appendChild(overlayContainer);
     }
+
+    let customization2DCanvas = document.getElementById("customization-2d-overlay");
+    if (!customization2DCanvas && garmentContainer) {
+        customization2DCanvas = document.createElement("canvas");
+        customization2DCanvas.id = "customization-2d-overlay";
+        customization2DCanvas.setAttribute("aria-hidden", "true");
+        garmentContainer.insertBefore(customization2DCanvas, overlayContainer || null);
+    }
+    const customizationArtworkCanvas = document.createElement("canvas");
 
     const overlayText = document.getElementById("overlay-text");
     const overlayGraphic = document.getElementById("overlay-graphic");
@@ -114,9 +142,18 @@ document.addEventListener("DOMContentLoaded", async () => {
     const logoutBtn = document.getElementById("logout-btn") || document.querySelector(".logout-btn");
 
     const designsKey = currentUser ? `threadcraft_designs_${currentUser.email}` : "threadcraft_guest_cart";
+    const historyKey = currentUser ? `threadcraft_history_${currentUser.email}` : "threadcraft_guest_history";
 
     let drawingHistory = [];
     let isDrawing = false;
+
+    const isCanvasBlank = (canvas) => {
+        if (!canvas || !canvas.width || !canvas.height) return true;
+        const blank = document.createElement("canvas");
+        blank.width = canvas.width;
+        blank.height = canvas.height;
+        return canvas.toDataURL() === blank.toDataURL();
+    };
 
     const saveDrawingState = () => {
         if (!drawingCanvas || !drawingCtx) return;
@@ -126,22 +163,16 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     const syncDrawingToOverlay = () => {
         if (!drawingCanvas || !overlayDrawing) return;
-        const dataURL = drawingCanvas.toDataURL("image/png");
         const isEmpty = isCanvasBlank(drawingCanvas);
         if (isEmpty) {
             overlayDrawing.style.display = "none";
-            overlayDrawing.src = "";
+            overlayDrawing.removeAttribute("src");
         } else {
             overlayDrawing.style.display = "block";
-            overlayDrawing.src = dataURL;
+            overlayDrawing.src = drawingCanvas.toDataURL("image/png");
         }
-    };
-
-    const isCanvasBlank = (canvas) => {
-        const blank = document.createElement('canvas');
-        blank.width = canvas.width;
-        blank.height = canvas.height;
-        return canvas.toDataURL() === blank.toDataURL();
+        render2DCustomization();
+        if (summaryDrawing) summaryDrawing.textContent = isEmpty ? "None" : "Included";
     };
 
     if (drawingCanvas && drawingCtx) {
@@ -155,9 +186,11 @@ document.addEventListener("DOMContentLoaded", async () => {
             const rect = drawingCanvas.getBoundingClientRect();
             const clientX = e.touches ? e.touches[0].clientX : e.clientX;
             const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            const scaleX = rect.width ? drawingCanvas.width / rect.width : 1;
+            const scaleY = rect.height ? drawingCanvas.height / rect.height : 1;
             return {
-                x: clientX - rect.left,
-                y: clientY - rect.top
+                x: (clientX - rect.left) * scaleX,
+                y: (clientY - rect.top) * scaleY
             };
         };
 
@@ -227,19 +260,268 @@ document.addEventListener("DOMContentLoaded", async () => {
         hoodie: "3d model hoodie/base_basic_shaded.glb"
     };
 
-    let currentProductType = 'tshirt';
-    let currentSize = 'S';
-    let currentColor = 'white';
-    let currentCustomization = { text: '', position: 'center', graphic: '', graphicSrc: '', customPicture: null };
+    let currentProductType = "tshirt";
+    let currentSize = "S";
+    let currentColor = "white";
+    let currentCustomization = { text: "", position: "center", graphic: "", graphicSrc: "", customPicture: null };
+    let is3DView = true;
+    const directions2D = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
+    let current2DDirectionIndex = directions2D.indexOf("south");
+
+    const colorFiltersMap = {
+        white: "brightness(1) saturate(1)",
+        black: "brightness(0.25) grayscale(100%)",
+        red: "brightness(0.25) sepia(1) hue-rotate(310deg) saturate(7)",
+        blue: "brightness(0.25) sepia(1) hue-rotate(170deg) saturate(6)",
+        green: "brightness(0.25) sepia(1) hue-rotate(75deg) saturate(6)",
+        yellow: "brightness(0.25) sepia(1) hue-rotate(10deg) saturate(7)",
+        purple: "brightness(0.25) sepia(1) hue-rotate(240deg) saturate(6)"
+    };
+
+    if (garment2dPreview) {
+        garment2dPreview.style.cssText = [
+            "position:absolute",
+            "inset:0",
+            "width:100%",
+            "height:100%",
+            "object-fit:contain",
+            "pointer-events:none",
+            "z-index:5"
+        ].join(";");
+    }
+
+    if (customization2DCanvas) {
+        customization2DCanvas.style.cssText = [
+            "position:absolute",
+            "inset:0",
+            "width:100%",
+            "height:100%",
+            "object-fit:contain",
+            "pointer-events:none",
+            "z-index:6"
+        ].join(";");
+    }
+
+    const getDrawingBounds = () => {
+        if (!drawingCanvas || !drawingCtx) return null;
+        const pixels = drawingCtx.getImageData(0, 0, drawingCanvas.width, drawingCanvas.height).data;
+        let minX = drawingCanvas.width;
+        let minY = drawingCanvas.height;
+        let maxX = -1;
+        let maxY = -1;
+        for (let y = 0; y < drawingCanvas.height; y++) {
+            for (let x = 0; x < drawingCanvas.width; x++) {
+                if (pixels[(y * drawingCanvas.width + x) * 4 + 3] === 0) continue;
+                minX = Math.min(minX, x);
+                minY = Math.min(minY, y);
+                maxX = Math.max(maxX, x);
+                maxY = Math.max(maxY, y);
+            }
+        }
+        return maxX < minX ? null : { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
+    };
+
+    // Nakaharap sa gitna ng dibdib sa south, south-east, at south-west
+    const frontAnglesLayout = {
+        "south": {
+            tshirt: { offsetX: 0, scaleX: 1, centerY: 0.48 },
+            hoodie: { offsetX: 0, scaleX: 1, centerY: 0.51 }
+        },
+        "south-east": {
+            tshirt: { offsetX: 0.015, scaleX: 0.95, centerY: 0.38 },
+            hoodie: { offsetX: 0.015, scaleX: 0.95, centerY: 0.48 }
+        },
+        "south-west": {
+            tshirt: { offsetX: -0.015, scaleX: 0.95, centerY: 0.38 },
+            hoodie: { offsetX: -0.015, scaleX: 0.95, centerY: 0.48 }
+        }
+    };
+
+    const render2DCustomization = () => {
+        if (!garment2dPreview || !customization2DCanvas) return;
+        if (!garment2dPreview.complete || !garment2dPreview.naturalWidth) return;
+
+        const width = garment2dPreview.naturalWidth;
+        const height = garment2dPreview.naturalHeight;
+        if (customization2DCanvas.width !== width || customization2DCanvas.height !== height) {
+            customization2DCanvas.width = width;
+            customization2DCanvas.height = height;
+        }
+
+        const outputContext = customization2DCanvas.getContext("2d");
+        outputContext.clearRect(0, 0, width, height);
+
+        const direction = directions2D[current2DDirectionIndex];
+        const angleConfig = frontAnglesLayout[direction];
+        if (!angleConfig) return;
+
+        const garmentKey = currentProductType === "hoodie" ? "hoodie" : "tshirt";
+        const layout = angleConfig[garmentKey];
+
+        if (customizationArtworkCanvas.width !== width || customizationArtworkCanvas.height !== height) {
+            customizationArtworkCanvas.width = width;
+            customizationArtworkCanvas.height = height;
+        }
+        const context = customizationArtworkCanvas.getContext("2d");
+        context.clearRect(0, 0, width, height);
+
+        const items = [];
+        if (currentCustomization.graphic && overlayGraphic && overlayGraphic.complete && overlayGraphic.naturalWidth) {
+            items.push({ image: overlayGraphic, maxWidth: width * 0.16, maxHeight: height * 0.08 });
+        }
+        const text = (currentCustomization.text || "").trim();
+        if (text) {
+            items.push({ text });
+        }
+        const pictureSrc = currentCustomization.customPicture && currentCustomization.customPicture.src;
+        if (pictureSrc && overlayCustomPicture && overlayCustomPicture.complete && overlayCustomPicture.naturalWidth) {
+            items.push({ image: overlayCustomPicture, maxWidth: width * 0.16, maxHeight: height * 0.10 });
+        }
+        const drawingBounds = getDrawingBounds();
+        if (drawingBounds && drawingCanvas && !isCanvasBlank(drawingCanvas)) {
+            items.push({ image: drawingCanvas, sourceRect: drawingBounds, maxWidth: width * 0.18, maxHeight: height * 0.08 });
+        }
+
+        if (!items.length) return;
+
+        const anchorX = width * (0.5 + layout.offsetX);
+        const printWidth = width * 0.22;
+        const lineHeight = height * 0.038;
+        const fontSize = Math.max(12, Math.round(height * 0.03));
+        context.font = `bold ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+
+        const imageHeights = items.map(item => {
+            if (item.text) {
+                const lines = Math.max(1, Math.ceil(context.measureText(item.text).width / printWidth));
+                return lineHeight * lines;
+            }
+            const sourceWidth = item.sourceRect ? item.sourceRect.width : item.image.naturalWidth;
+            const sourceHeight = item.sourceRect ? item.sourceRect.height : item.image.naturalHeight;
+            const scale = Math.min(item.maxWidth / sourceWidth, item.maxHeight / sourceHeight, item.sourceRect ? Infinity : 1);
+            return sourceHeight * scale;
+        });
+
+        const totalHeight = imageHeights.reduce((sum, itemHeight) => sum + itemHeight, 0) + (items.length - 1) * height * 0.008;
+        const maxPrintHeight = height * (garmentKey === "hoodie" ? 0.16 : 0.20);
+        const compositionScale = Math.min(1, maxPrintHeight / totalHeight);
+        const posRatioY = currentCustomization.position === "top"
+            ? layout.centerY - 0.07
+            : currentCustomization.position === "bottom"
+                ? layout.centerY + 0.07
+                : layout.centerY;
+        const centerY = height * posRatioY;
+
+        const isDarkGarment = currentColor === "black";
+        let currentY = centerY - totalHeight / 2;
+
+        context.save();
+        context.translate(anchorX, centerY);
+        context.scale(layout.scaleX * compositionScale, compositionScale);
+        context.translate(-anchorX, -centerY);
+
+        for (let index = 0; index < items.length; index++) {
+            const item = items[index];
+            const itemHeight = imageHeights[index];
+
+            if (item.text) {
+                context.save();
+                context.textAlign = "center";
+                context.textBaseline = "middle";
+                context.fillStyle = isDarkGarment ? "#F8FAFC" : "#1E232A";
+                context.strokeStyle = isDarkGarment ? "rgba(15, 23, 42, 0.75)" : "rgba(255, 255, 255, 0.85)";
+                context.lineWidth = Math.max(1.5, height * 0.003);
+                context.strokeText(item.text, anchorX, currentY + itemHeight / 2, printWidth);
+                context.fillText(item.text, anchorX, currentY + itemHeight / 2, printWidth);
+                context.restore();
+            } else {
+                const sourceRect = item.sourceRect || {
+                    x: 0,
+                    y: 0,
+                    width: item.image.naturalWidth,
+                    height: item.image.naturalHeight
+                };
+                const scale = Math.min(
+                    item.maxWidth / sourceRect.width,
+                    item.maxHeight / sourceRect.height,
+                    item.sourceRect ? Infinity : 1
+                );
+                const imageWidth = sourceRect.width * scale;
+                const imageHeight = sourceRect.height * scale;
+                const drawX = anchorX - imageWidth / 2;
+                const drawY = currentY + (itemHeight - imageHeight) / 2;
+
+                if (isDarkGarment && item.sourceRect) {
+                    const tempCanvas = document.createElement("canvas");
+                    tempCanvas.width = sourceRect.width;
+                    tempCanvas.height = sourceRect.height;
+                    const tempCtx = tempCanvas.getContext("2d");
+                    tempCtx.drawImage(
+                        item.image,
+                        sourceRect.x,
+                        sourceRect.y,
+                        sourceRect.width,
+                        sourceRect.height,
+                        0,
+                        0,
+                        sourceRect.width,
+                        sourceRect.height
+                    );
+                    tempCtx.globalCompositeOperation = "source-in";
+                    tempCtx.fillStyle = "#F8FAFC";
+                    tempCtx.fillRect(0, 0, tempCanvas.width, tempCanvas.height);
+                    context.drawImage(tempCanvas, drawX, drawY, imageWidth, imageHeight);
+                } else {
+                    context.drawImage(
+                        item.image,
+                        sourceRect.x,
+                        sourceRect.y,
+                        sourceRect.width,
+                        sourceRect.height,
+                        drawX,
+                        drawY,
+                        imageWidth,
+                        imageHeight
+                    );
+                }
+            }
+            currentY += itemHeight + height * 0.008;
+        }
+
+        context.restore();
+
+        context.globalCompositeOperation = "destination-in";
+        context.drawImage(garment2dPreview, 0, 0, width, height);
+        context.globalCompositeOperation = "source-over";
+
+        outputContext.drawImage(customizationArtworkCanvas, 0, 0);
+    };
+
+    const update2DPreview = () => {
+        if (!garment2dPreview) return;
+        const garmentName = currentProductType === "hoodie" ? "hoodie" : "t-shirt";
+        const direction = directions2D[current2DDirectionIndex];
+        const nextSrc = `image/${garmentName}/${garmentName}_${direction}.png`;
+
+        const filter = colorFiltersMap[currentColor] || "none";
+        garment2dPreview.style.filter = filter;
+        if (customization2DCanvas) customization2DCanvas.style.filter = "none";
+
+        garment2dPreview.alt = `${currentProductType === "hoodie" ? "Pullover hoodie" : "Classic T-shirt"} ${direction.replace("-", " ")} view`;
+
+        if (garment2dPreview.getAttribute("src") !== nextSrc) {
+            garment2dPreview.onload = () => render2DCustomization();
+            garment2dPreview.src = nextSrc;
+        } else if (garment2dPreview.complete && garment2dPreview.naturalWidth) {
+            render2DCustomization();
+        }
+    };
 
     const updatePriceDisplay = () => {
         const base = prices[currentProductType] || 350;
         const sizeAddon = sizePrices[currentSize] || 0;
         const colorAddon = colorPrices[currentColor] || 0;
-        
-        let textAddon = currentCustomization.text && currentCustomization.text.trim().length > 0 ? 50.00 : 0.00;
-        let graphicAddon = currentCustomization.graphic ? 75.00 : 0.00;
-
+        const textAddon = currentCustomization.text && currentCustomization.text.trim().length > 0 ? 50.00 : 0.00;
+        const graphicAddon = currentCustomization.graphic ? 75.00 : 0.00;
         const total = base + sizeAddon + colorAddon + textAddon + graphicAddon;
 
         if (currentPriceElem) currentPriceElem.textContent = `₱${total.toFixed(2)}`;
@@ -247,72 +529,67 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (sizePriceElem) sizePriceElem.textContent = `₱${sizeAddon.toFixed(2)}`;
         if (colorPriceElem) colorPriceElem.textContent = `₱${colorAddon.toFixed(2)}`;
         if (textPriceElem) textPriceElem.textContent = `₱${textAddon.toFixed(2)}`;
-        if (graphicPriceElem) graphicPriceElem.textContent = `₱${graphicPriceElem.textContent = `₱${graphicAddon.toFixed(2)}`}`;
+        if (graphicPriceElem) graphicPriceElem.textContent = `₱${graphicAddon.toFixed(2)}`;
         if (totalPriceElem) totalPriceElem.textContent = `₱${total.toFixed(2)}`;
         if (summaryPrice) summaryPrice.textContent = `₱${total.toFixed(2)}`;
     };
 
-    const applyGarmentStyles = () => {
-    if (modelViewer) {
-        const modelSrc = modelPaths[currentProductType] || modelPaths['tshirt'];
-        modelViewer.setAttribute("src", modelSrc);
-
-        const colorFiltersMap = {
-            white: "brightness(1) saturate(1)",
-            black: "brightness(0.25) grayscale(100%)",
-            red: "brightness(0.25) sepia(1) hue-rotate(310deg) saturate(7)",
-            blue: "brightness(0.25) sepia(1) hue-rotate(170deg) saturate(6)",
-            green: "brightness(0.25) sepia(1) hue-rotate(75deg) saturate(6)",
-            yellow: "brightness(0.25) sepia(1) hue-rotate(10deg) saturate(7)",
-            purple: "brightness(0.25) sepia(1) hue-rotate(240deg) saturate(6)"
-        };
-
-        modelViewer.style.filter = colorFiltersMap[currentColor] || "none";
-    }
-
-    syncUIWithCurrentView();
-};
-
     const syncUIWithCurrentView = () => {
-        if (customTextInput) customTextInput.value = currentCustomization.text;
-        
+        if (customTextInput && customTextInput.value !== currentCustomization.text) {
+            customTextInput.value = currentCustomization.text;
+        }
+
         if (overlayText) {
             overlayText.textContent = currentCustomization.text;
         }
 
         if (textPositionSelect && overlayText) {
-            if (textPositionSelect.value !== currentCustomization.position) {
+            if (textPositionSelect.value !== (currentCustomization.position || "center")) {
                 textPositionSelect.value = currentCustomization.position || "center";
             }
             currentCustomization.position = textPositionSelect.value;
-            if (currentCustomization.position === 'top') {
-                overlayText.style.top = "20%";
-            } else if (currentCustomization.position === 'bottom') {
-                overlayText.style.top = "80%";
-            } else {
-                overlayText.style.top = "50%";
-            }
+            overlayText.style.order = currentCustomization.position === "top" ? "0"
+                : currentCustomization.position === "bottom" ? "4"
+                    : "2";
         }
 
         if (overlayGraphic) {
             if (currentCustomization.graphic && currentCustomization.graphicSrc) {
                 overlayGraphic.style.display = "block";
-                overlayGraphic.src = currentCustomization.graphicSrc;
+                if (overlayGraphic.getAttribute("src") !== currentCustomization.graphicSrc) {
+                    overlayGraphic.onload = () => render2DCustomization();
+                    overlayGraphic.src = currentCustomization.graphicSrc;
+                }
             } else {
                 overlayGraphic.style.display = "none";
-                overlayGraphic.src = "";
+                overlayGraphic.removeAttribute("src");
             }
         }
 
         if (overlayCustomPicture) {
             const pictureSrc = currentCustomization.customPicture && currentCustomization.customPicture.src;
-            overlayCustomPicture.style.display = pictureSrc ? "block" : "none";
-            overlayCustomPicture.src = pictureSrc || "";
+            if (pictureSrc) {
+                overlayCustomPicture.style.display = "block";
+                if (overlayCustomPicture.getAttribute("src") !== pictureSrc) {
+                    overlayCustomPicture.crossOrigin = "anonymous";
+                    overlayCustomPicture.onload = () => render2DCustomization();
+                    overlayCustomPicture.src = pictureSrc;
+                }
+            } else {
+                overlayCustomPicture.style.display = "none";
+                overlayCustomPicture.removeAttribute("src");
+            }
         }
 
-        if (summaryText) summaryText.textContent = !currentCustomization.text || currentCustomization.text.trim() === "" ? "None" : currentCustomization.text;
+        render2DCustomization();
+
+        if (summaryText) {
+            summaryText.textContent = !currentCustomization.text || currentCustomization.text.trim() === ""
+                ? "None"
+                : currentCustomization.text;
+        }
         if (summaryGraphic) {
-            const graphic = currentCustomization.graphic ? `Design ${currentCustomization.graphic.replace('design_', '')}` : "";
+            const graphic = currentCustomization.graphic ? `Design ${currentCustomization.graphic.replace("design_", "")}` : "";
             const picture = currentCustomization.customPicture ? "Custom picture" : "";
             summaryGraphic.textContent = [graphic, picture].filter(Boolean).join(" + ") || "None";
         }
@@ -329,6 +606,16 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
     };
 
+    const applyGarmentStyles = () => {
+        const modelSrc = modelPaths[currentProductType] || modelPaths.tshirt;
+        if (modelViewer) {
+            modelViewer.setAttribute("src", modelSrc);
+            modelViewer.style.filter = colorFiltersMap[currentColor] || "none";
+        }
+        update2DPreview();
+        syncUIWithCurrentView();
+    };
+
     const getSavedDesigns = () => {
         try {
             return JSON.parse(localStorage.getItem(designsKey)) || [];
@@ -336,13 +623,6 @@ document.addEventListener("DOMContentLoaded", async () => {
             return [];
         }
     };
-
-    const updateCartCount = () => {
-        const badge = document.getElementById("cart-count") || (cartBtn ? cartBtn.querySelector("span") : null);
-        if (badge) badge.textContent = getDesignHistory().length;
-    };
-
-    const historyKey = currentUser ? `threadcraft_history_${currentUser.email}` : "threadcraft_guest_history";
 
     const getDesignHistory = () => {
         try {
@@ -358,11 +638,16 @@ document.addEventListener("DOMContentLoaded", async () => {
         localStorage.setItem(designsKey, serializedHistory);
     };
 
+    const updateCartCount = () => {
+        const badge = document.getElementById("cart-count") || (cartBtn ? cartBtn.querySelector("span") : null);
+        if (badge) badge.textContent = getDesignHistory().length;
+    };
+
     const saveDesignHistory = (design) => {
         const history = getDesignHistory();
         const entry = {
             ...design,
-            id: design.id || crypto.randomUUID(),
+            id: design.id || (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`),
             createdAt: design.createdAt || new Date().toISOString(),
             favorite: Boolean(design.favorite)
         };
@@ -425,72 +710,18 @@ document.addEventListener("DOMContentLoaded", async () => {
     const catalogPriceFilter = document.getElementById("catalog-price-filter");
     const clearCatalogFilter = document.getElementById("clear-catalog-filter");
 
-    const renderCatalog = () => {
-        if (!productGrid) return;
-        const query = catalogSearch ? catalogSearch.value.trim().toLowerCase() : "";
-        const priceFilter = catalogPriceFilter ? catalogPriceFilter.value : "all";
-        let visibleCount = 0;
-
-        productGrid.querySelectorAll(".product-card").forEach(card => {
-            const type = card.dataset.product;
-            const product = catalogProducts.find(item => item.type === type);
-            if (!product) {
-                card.hidden = true;
-                return;
-            }
-
-            const nameMatches = !query || product.name.toLowerCase().includes(query);
-            const priceMatches = priceFilter === "all"
-                || (priceFilter === "under500" && product.price < 500)
-                || (priceFilter === "500to700" && product.price >= 500 && product.price <= 700);
-            const typeMatches = catalogType === "all" || type === catalogType;
-            const visible = typeMatches && nameMatches && priceMatches;
-            card.hidden = !visible;
-            if (visible) visibleCount++;
-
-            if (!card.querySelector(".view-product-btn")) {
-                const viewButton = document.createElement("button");
-                viewButton.type = "button";
-                viewButton.className = "view-product-btn";
-                viewButton.dataset.type = type;
-                viewButton.textContent = "View";
-                const customizeButton = card.querySelector(".select-product-btn");
-                if (customizeButton) card.querySelector(".product-info").insertBefore(viewButton, customizeButton);
-            }
-        });
-
-        let emptyMessage = productGrid.querySelector(".catalog-empty");
-        if (visibleCount === 0) {
-            if (!emptyMessage) {
-                emptyMessage = document.createElement("p");
-                emptyMessage.className = "catalog-empty";
-                productGrid.appendChild(emptyMessage);
-            }
-            emptyMessage.textContent = "No products found";
-            emptyMessage.hidden = false;
-        } else if (emptyMessage) {
-            emptyMessage.hidden = true;
-        }
-
-        productGrid.querySelectorAll(".view-product-btn").forEach(btn => {
-            if (btn.dataset.bound !== "true") {
-                btn.dataset.bound = "true";
-                btn.addEventListener("click", () => openProductDetails(btn.dataset.type));
-            }
-        });
-    };
-
     const openCustomization = (type) => {
-        currentProductType = type;
-        catalogType = type;
+        currentProductType = type === "hoodie" ? "hoodie" : "tshirt";
+        catalogType = currentProductType;
+        clearSaveStatus();
         catalogToolbar.querySelectorAll("[data-catalog-type]").forEach(button => {
-            button.classList.toggle("active", button.dataset.catalogType === type);
+            button.classList.toggle("active", button.dataset.catalogType === currentProductType);
         });
         if (catalogView) catalogView.classList.add("studio-hidden");
         if (customizationStudio) customizationStudio.classList.remove("studio-hidden");
         const garmentSwitch = document.getElementById("garment-switch-btn");
-        if (garmentSwitch) garmentSwitch.textContent = type === "hoodie" ? "Switch to T-Shirt" : "Switch to Hoodie";
-        if (summaryApparel) summaryApparel.textContent = type === "hoodie" ? "Pullover Hoodie" : "Classic T-Shirt";
+        if (garmentSwitch) garmentSwitch.textContent = currentProductType === "hoodie" ? "Switch to T-Shirt" : "Switch to Hoodie";
+        if (summaryApparel) summaryApparel.textContent = currentProductType === "hoodie" ? "Pullover Hoodie" : "Classic T-Shirt";
         applyGarmentStyles();
         updatePriceDisplay();
     };
@@ -524,6 +755,63 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (event.target === productModal) productModal.classList.add("modal-hidden");
     });
 
+    const renderCatalog = () => {
+        if (!productGrid) return;
+        const query = catalogSearch ? catalogSearch.value.trim().toLowerCase() : "";
+        const priceFilter = catalogPriceFilter ? catalogPriceFilter.value : "all";
+        let visibleCount = 0;
+
+        productGrid.querySelectorAll(".product-card").forEach(card => {
+            const type = card.dataset.product || card.getAttribute("data-type");
+            const product = catalogProducts.find(item => item.type === type);
+            if (!product) {
+                card.hidden = true;
+                return;
+            }
+
+            const nameMatches = !query || product.name.toLowerCase().includes(query);
+            const priceMatches = priceFilter === "all"
+                || (priceFilter === "under500" && product.price < 500)
+                || (priceFilter === "500to700" && product.price >= 500 && product.price <= 700);
+            const typeMatches = catalogType === "all" || type === catalogType;
+            const visible = typeMatches && nameMatches && priceMatches;
+            card.hidden = !visible;
+            if (visible) visibleCount++;
+
+            if (!card.querySelector(".view-product-btn")) {
+                const viewButton = document.createElement("button");
+                viewButton.type = "button";
+                viewButton.className = "view-product-btn";
+                viewButton.dataset.type = type;
+                viewButton.textContent = "View";
+                const customizeButton = card.querySelector(".select-product-btn");
+                if (customizeButton && card.querySelector(".product-info")) {
+                    card.querySelector(".product-info").insertBefore(viewButton, customizeButton);
+                }
+            }
+        });
+
+        let emptyMessage = productGrid.querySelector(".catalog-empty");
+        if (visibleCount === 0) {
+            if (!emptyMessage) {
+                emptyMessage = document.createElement("p");
+                emptyMessage.className = "catalog-empty";
+                productGrid.appendChild(emptyMessage);
+            }
+            emptyMessage.textContent = "No products found";
+            emptyMessage.hidden = false;
+        } else if (emptyMessage) {
+            emptyMessage.hidden = true;
+        }
+
+        productGrid.querySelectorAll(".view-product-btn").forEach(btn => {
+            if (btn.dataset.bound !== "true") {
+                btn.dataset.bound = "true";
+                btn.addEventListener("click", () => openProductDetails(btn.dataset.type));
+            }
+        });
+    };
+
     catalogToolbar.querySelectorAll("[data-catalog-type]").forEach(button => {
         button.addEventListener("click", () => {
             catalogType = button.dataset.catalogType;
@@ -535,8 +823,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (catalogPriceFilter) catalogPriceFilter.addEventListener("change", renderCatalog);
     if (clearCatalogFilter) {
         clearCatalogFilter.addEventListener("click", () => {
+            catalogType = "all";
             if (catalogSearch) catalogSearch.value = "";
             if (catalogPriceFilter) catalogPriceFilter.value = "all";
+            catalogToolbar.querySelectorAll("[data-catalog-type]").forEach(item => {
+                item.classList.toggle("active", item.dataset.catalogType === "all");
+            });
             renderCatalog();
         });
     }
@@ -551,6 +843,58 @@ document.addEventListener("DOMContentLoaded", async () => {
         garmentSwitch.addEventListener("click", () => openCustomization(currentProductType === "hoodie" ? "tshirt" : "hoodie"));
         previewHeader.appendChild(garmentSwitch);
     }
+
+    const renderSavedDesigns = () => {
+        if (!savedList) return;
+        let designs = getDesignHistory();
+        if (activeSavedTab === "favorites") designs = designs.filter(design => design.favorite);
+
+        if (designs.length === 0) {
+            savedList.innerHTML = activeSavedTab === "favorites"
+                ? "<p>No favorite designs yet.</p>"
+                : "<p>No design history yet.</p>";
+            return;
+        }
+
+        savedList.innerHTML = designs.map((d) => `
+            <div class="saved-item" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; border-bottom:1px solid #ddd; padding-bottom:8px;">
+                <div>
+                    <strong>${d.productType === "hoodie" ? "Pullover Hoodie" : "Classic T-Shirt"}</strong>
+                    <p style="margin:4px 0; font-size:14px;">Size: ${d.size} | Color: ${d.color} | <strong>${d.price || d.totalPrice || ""}</strong></p>
+                    ${d.createdAt ? `<small>${new Date(d.createdAt).toLocaleString()}</small>` : ""}
+                </div>
+                <div class="saved-item-actions">
+                    <button type="button" class="favorite-btn" data-id="${d.id}" title="Toggle favorite">${d.favorite ? "♥" : "♡"}</button>
+                    <button type="button" class="saved-open-btn" data-id="${d.id}" style="margin-right:4px; padding:4px 8px; cursor:pointer;">Open</button>
+                    <button type="button" class="saved-delete-btn" data-id="${d.id}" style="padding:4px 8px; background:#e74c3c; color:white; border:none; border-radius:4px; cursor:pointer;">Delete</button>
+                </div>
+            </div>
+        `).join("");
+
+        savedList.querySelectorAll(".saved-open-btn").forEach(btn => {
+            btn.addEventListener("click", () => openSavedDesign(btn.dataset.id));
+        });
+
+        savedList.querySelectorAll(".favorite-btn").forEach(btn => {
+            btn.addEventListener("click", () => {
+                const history = getDesignHistory();
+                const target = history.find(item => item.id === btn.dataset.id);
+                if (!target) return;
+                target.favorite = !target.favorite;
+                persistDesignHistory(history);
+                renderSavedDesigns();
+            });
+        });
+
+        savedList.querySelectorAll(".saved-delete-btn").forEach(btn => {
+            btn.addEventListener("click", () => {
+                const filtered = getDesignHistory().filter(item => item.id !== btn.dataset.id);
+                persistDesignHistory(filtered);
+                updateCartCount();
+                renderSavedDesigns();
+            });
+        });
+    };
 
     if (!savedPanel) {
         savedPanel = document.createElement("div");
@@ -579,6 +923,69 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
     }
 
+    const openSavedDesign = (indexOrId) => {
+        const designs = getDesignHistory();
+        const state = typeof indexOrId === "string"
+            ? designs.find(design => design.id === indexOrId)
+            : designs[indexOrId];
+        if (!state) return;
+
+        clearSaveStatus();
+        currentProductType = state.productType === "hoodie" ? "hoodie" : "tshirt";
+        currentSize = state.size || "S";
+        currentColor = state.color || "white";
+        currentCustomization = {
+            text: "",
+            position: "center",
+            graphic: "",
+            graphicSrc: "",
+            customPicture: null,
+            ...(state.customization || {})
+        };
+
+        sizeButtons.forEach(b => b.classList.toggle("active", b.getAttribute("data-size") === currentSize));
+        colorButtons.forEach(b => {
+            b.style.borderColor = b.getAttribute("data-color") === currentColor ? "#E06D53" : "transparent";
+        });
+        graphicButtons.forEach(b => {
+            const isSelected = currentCustomization.graphic && b.getAttribute("data-graphic") === currentCustomization.graphic;
+            b.classList.toggle("active", isSelected);
+            b.style.borderColor = isSelected ? "#E06D53" : "transparent";
+        });
+
+        if (summaryApparel) summaryApparel.textContent = currentProductType === "hoodie" ? "Pullover Hoodie" : "Classic T-Shirt";
+        if (summarySize) summarySize.textContent = currentSize;
+        if (summaryColor) {
+            summaryColor.textContent = currentColor.charAt(0).toUpperCase() + currentColor.slice(1);
+        }
+
+        const savedDrawing = state.drawingData || state.drawingDataUrl;
+        if (drawingCanvas && drawingCtx) {
+            drawingCtx.clearRect(0, 0, drawingCanvas.width, drawingCanvas.height);
+            drawingHistory = [];
+            if (savedDrawing) {
+                const img = new Image();
+                img.onload = () => {
+                    drawingCtx.drawImage(img, 0, 0);
+                    saveDrawingState();
+                    syncDrawingToOverlay();
+                };
+                img.src = savedDrawing;
+            } else {
+                saveDrawingState();
+                syncDrawingToOverlay();
+            }
+        }
+
+        if (catalogView) catalogView.classList.add("studio-hidden");
+        if (customizationStudio) customizationStudio.classList.remove("studio-hidden");
+        if (savedPanel) savedPanel.classList.add("studio-hidden");
+
+        applyGarmentStyles();
+        updatePriceDisplay();
+        showToast("Design loaded.");
+    };
+
     const configurationSection = document.getElementById("configuration");
     if (configurationSection) {
         const summary = document.createElement("div");
@@ -596,6 +1003,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 <div><dt>Total price</dt><dd id="summary-price">₱350.00</dd></div>
             </dl>`;
         configurationSection.prepend(summary);
+
         const exportButton = document.createElement("button");
         exportButton.type = "button";
         exportButton.id = "export-design";
@@ -636,7 +1044,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         picture: currentCustomization.customPicture ? currentCustomization.customPicture.src : "",
         drawing: drawingCanvas && !isCanvasBlank(drawingCanvas) ? drawingCanvas.toDataURL("image/png") : "",
         patternStyle: "",
-        totalPrice: totalPriceElem ? totalPriceElem.textContent : `₱${((prices[currentProductType] || 350)).toFixed(2)}`
+        totalPrice: totalPriceElem ? totalPriceElem.textContent : `₱${(prices[currentProductType] || 350).toFixed(2)}`
     });
 
     const showToast = (message) => {
@@ -736,28 +1144,16 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     selectButtons.forEach(btn => {
         btn.addEventListener("click", () => {
-            currentProductType = btn.getAttribute("data-type");
-            
-            if (catalogView) catalogView.classList.add("studio-hidden");
-            if (customizationStudio) customizationStudio.classList.remove("studio-hidden");
-
-            applyGarmentStyles();
-            updatePriceDisplay();
-
-            if (summaryApparel) {
-                summaryApparel.textContent = currentProductType === "hoodie" ? "Pullover Hoodie" : "Classic T-Shirt";
-            }
+            const type = btn.getAttribute("data-type") || btn.dataset.product || "tshirt";
+            openCustomization(type);
         });
     });
 
     sizeButtons.forEach(btn => {
         btn.addEventListener("click", (e) => {
             const targetBtn = e.currentTarget;
-            currentSize = targetBtn.getAttribute("data-size");
-
-            sizeButtons.forEach(b => b.classList.remove("active"));
-            targetBtn.classList.add("active");
-
+            currentSize = targetBtn.getAttribute("data-size") || "S";
+            sizeButtons.forEach(b => b.classList.toggle("active", b === targetBtn));
             if (summarySize) summarySize.textContent = currentSize;
             updatePriceDisplay();
         });
@@ -765,12 +1161,17 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     colorButtons.forEach(btn => {
         btn.addEventListener("click", () => {
-            colorButtons.forEach(b => b.style.borderColor = "transparent");
+            colorButtons.forEach(b => {
+                b.classList.remove("active");
+                b.style.borderColor = "transparent";
+            });
+            btn.classList.add("active");
             btn.style.borderColor = "#E06D53";
-            
             currentColor = btn.getAttribute("data-color") || "white";
-            if (summaryColor) summaryColor.textContent = btn.textContent.trim();
-
+            if (summaryColor) {
+                summaryColor.textContent = btn.textContent.trim()
+                    || (currentColor.charAt(0).toUpperCase() + currentColor.slice(1));
+            }
             applyGarmentStyles();
             updatePriceDisplay();
         });
@@ -786,7 +1187,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     if (textPositionSelect) {
         textPositionSelect.addEventListener("change", (e) => {
-            currentCustomization.position = e.target.value;
+            currentCustomization.position = e.target.value || "center";
             syncUIWithCurrentView();
         });
     }
@@ -794,49 +1195,134 @@ document.addEventListener("DOMContentLoaded", async () => {
     graphicButtons.forEach(btn => {
         btn.addEventListener("click", () => {
             const graphicType = btn.getAttribute("data-graphic");
-            if (graphicType) {
-                const imgElem = btn.querySelector("img");
-                const path = imgElem ? imgElem.getAttribute("src") : '';
+            if (!graphicType) return;
+            const imgElem = btn.querySelector("img");
+            const path = btn.dataset.graphicSrc || (imgElem ? imgElem.getAttribute("src") : "");
 
-                currentCustomization.graphic = graphicType;
-                currentCustomization.graphicSrc = path;
-                
-                graphicButtons.forEach(b => {
-                    b.classList.remove("active");
-                    b.style.borderColor = "transparent";
-                });
-                btn.classList.add("active");
-                btn.style.borderColor = "#E06D53";
-
-                syncUIWithCurrentView();
-                updatePriceDisplay();
-            }
-        });
-    });
-
-    if (removeGraphicBtn) {
-        removeGraphicBtn.addEventListener("click", () => {
-            currentCustomization.graphic = '';
-            currentCustomization.graphicSrc = '';
+            currentCustomization.graphic = graphicType;
+            currentCustomization.graphicSrc = path;
 
             graphicButtons.forEach(b => {
                 b.classList.remove("active");
                 b.style.borderColor = "transparent";
             });
+            btn.classList.add("active");
+            btn.style.borderColor = "#E06D53";
 
+            syncUIWithCurrentView();
+            updatePriceDisplay();
+        });
+    });
+
+    if (removeGraphicBtn) {
+        removeGraphicBtn.addEventListener("click", () => {
+            currentCustomization.graphic = "";
+            currentCustomization.graphicSrc = "";
+            graphicButtons.forEach(b => {
+                b.classList.remove("active");
+                b.style.borderColor = "transparent";
+            });
             syncUIWithCurrentView();
             updatePriceDisplay();
         });
     }
 
+    const setPreviewMode = (use3D) => {
+        is3DView = use3D;
+        if (modelViewer) modelViewer.hidden = !use3D;
+        if (garment2dPreview) garment2dPreview.hidden = use3D;
+        if (customization2DCanvas) customization2DCanvas.hidden = use3D;
+        if (overlayContainer) overlayContainer.hidden = !use3D;
+
+        if (view2dBtn) {
+            view2dBtn.classList.toggle("active", !use3D);
+            view2dBtn.setAttribute("aria-pressed", String(!use3D));
+        }
+        if (view3dBtn) {
+            view3dBtn.classList.toggle("active", use3D);
+            view3dBtn.setAttribute("aria-pressed", String(use3D));
+        }
+
+        if (rotateBtn) {
+            rotateBtn.disabled = false;
+            rotateBtn.title = use3D ? "Toggle Auto-Rotate" : "Rotate 2D view clockwise";
+            rotateBtn.setAttribute("aria-label", use3D ? "Toggle auto-rotate" : "Rotate 2D view clockwise");
+            if (use3D && modelViewer) {
+                rotateBtn.setAttribute("aria-pressed", String(modelViewer.hasAttribute("auto-rotate")));
+            } else {
+                rotateBtn.removeAttribute("aria-pressed");
+            }
+        }
+
+        if (previewHint) {
+            previewHint.textContent = use3D
+                ? "Drag the garment or use the arrow keys. Use Rotate to toggle auto-rotation."
+                : "Use Rotate or the left/right arrow keys to cycle through all 8 angles.";
+        }
+
+        if (!use3D) {
+            update2DPreview();
+        }
+        syncUIWithCurrentView();
+    };
+
+    const rotate2DPreview = (steps) => {
+        current2DDirectionIndex = (current2DDirectionIndex + steps + directions2D.length) % directions2D.length;
+        update2DPreview();
+        syncUIWithCurrentView();
+    };
+
+    const rotatePreview = (horizontal, vertical) => {
+        if (!is3DView || !modelViewer) return;
+        const orbit = typeof modelViewer.getCameraOrbit === "function"
+            ? modelViewer.getCameraOrbit()
+            : { theta: 0, phi: Math.PI / 2, radius: 1.7 };
+        const theta = Number.isFinite(orbit.theta) ? orbit.theta : 0;
+        const phi = Number.isFinite(orbit.phi) ? orbit.phi : Math.PI / 2;
+        const radius = Number.isFinite(orbit.radius) ? orbit.radius : 1.7;
+        const nextPhi = Math.max(0.1, Math.min(Math.PI - 0.1, phi + vertical));
+        modelViewer.setAttribute("camera-orbit", `${theta + horizontal}rad ${nextPhi}rad ${radius}m`);
+        modelViewer.removeAttribute("auto-rotate");
+        if (rotateBtn) rotateBtn.setAttribute("aria-pressed", "false");
+    };
+
+    if (view2dBtn) view2dBtn.addEventListener("click", () => setPreviewMode(false));
+    if (view3dBtn) view3dBtn.addEventListener("click", () => setPreviewMode(true));
+
+    if (garmentContainer) {
+        garmentContainer.tabIndex = 0;
+        garmentContainer.setAttribute("aria-label", "Garment preview. Use arrow keys to rotate.");
+        garmentContainer.addEventListener("keydown", event => {
+            if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+            event.preventDefault();
+            if (!is3DView) {
+                if (event.key === "ArrowLeft") rotate2DPreview(-1);
+                if (event.key === "ArrowRight") rotate2DPreview(1);
+                return;
+            }
+            const turn = Math.PI / 12;
+            if (event.key === "ArrowLeft") rotatePreview(-turn, 0);
+            if (event.key === "ArrowRight") rotatePreview(turn, 0);
+            if (event.key === "ArrowUp") rotatePreview(0, -turn);
+            if (event.key === "ArrowDown") rotatePreview(0, turn);
+        });
+    }
+
     if (rotateBtn && modelViewer) {
-        rotateBtn.addEventListener('click', () => {
+        rotateBtn.setAttribute("aria-pressed", String(modelViewer.hasAttribute("auto-rotate")));
+        rotateBtn.addEventListener("click", () => {
+            if (!is3DView) {
+                rotate2DPreview(1);
+                return;
+            }
             const isAutoRotating = modelViewer.hasAttribute("auto-rotate");
             if (isAutoRotating) {
                 modelViewer.removeAttribute("auto-rotate");
-                showToast("Auto-rotate disabled. You can now freely drag to inspect.");
+                rotateBtn.setAttribute("aria-pressed", "false");
+                showToast("Auto-rotate disabled. Drag to rotate manually.");
             } else {
                 modelViewer.setAttribute("auto-rotate", "");
+                rotateBtn.setAttribute("aria-pressed", "true");
                 showToast("Auto-rotate enabled.");
             }
         });
@@ -844,212 +1330,116 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     if (backButton) {
         backButton.addEventListener("click", () => {
+            clearSaveStatus();
             if (customizationStudio) customizationStudio.classList.add("studio-hidden");
             if (catalogView) catalogView.classList.remove("studio-hidden");
+            renderCatalog();
         });
     }
 
-    const openSavedDesign = (index) => {
-        const designs = getDesignHistory();
-        const state = typeof index === "string"
-            ? getDesignHistory().find(design => design.id === index)
-            : designs[index];
-        if (!state) return;
-
-        currentProductType = state.productType;
-        currentSize = state.size;
-        currentColor = state.color;
-        currentCustomization = {
-            text: '',
-            position: 'center',
-            graphic: '',
-            graphicSrc: '',
-            customPicture: null,
-            ...(state.customization || {})
-        };
-
-        sizeButtons.forEach(b => {
-            if (b.getAttribute("data-size") === currentSize) b.classList.add("active");
-            else b.classList.remove("active");
+    const openSavedPanel = (tab = activeSavedTab) => {
+        if (!savedPanel) return;
+        activeSavedTab = tab;
+        savedPanel.querySelectorAll("[data-saved-tab]").forEach(item => {
+            item.classList.toggle("active", item.dataset.savedTab === activeSavedTab);
         });
+        renderSavedDesigns();
+        savedPanel.classList.remove("studio-hidden");
+    };
 
-        colorButtons.forEach(b => {
-            if (b.getAttribute("data-color") === currentColor) b.style.borderColor = "#E06D53";
-            else b.style.borderColor = "transparent";
-        });
+    if (saveDesignBtn) {
+        saveDesignBtn.addEventListener("click", () => {
+            const summary = buildDesignSummary();
+            const drawingData = drawingCanvas && !isCanvasBlank(drawingCanvas)
+                ? drawingCanvas.toDataURL("image/png")
+                : "";
 
-        if (drawingCanvas && drawingCtx) {
-            drawingCtx.clearRect(0, 0, drawingCanvas.width, drawingCanvas.height);
-            if (state.drawingData) {
-                const img = new Image();
-                img.onload = () => {
-                    drawingCtx.drawImage(img, 0, 0);
-                    saveDrawingState();
-                    syncDrawingToOverlay();
-                };
-                img.src = state.drawingData;
-            } else {
-                saveDrawingState();
-                syncDrawingToOverlay();
+            saveDesignHistory({
+                productType: currentProductType,
+                size: currentSize,
+                color: currentColor,
+                price: summary.totalPrice,
+                totalPrice: summary.totalPrice,
+                customization: { ...currentCustomization },
+                drawingData,
+                drawingDataUrl: drawingData
+            });
+
+            updateCartCount();
+            if (saveStatusElem) {
+                saveStatusElem.textContent = "Saved to design history.";
+                saveStatusElem.setAttribute("data-state", "saved");
             }
-        }
-
-        if (catalogView) catalogView.classList.add("studio-hidden");
-        if (customizationStudio) customizationStudio.classList.remove("studio-hidden");
-        if (savedPanel) savedPanel.classList.add("studio-hidden");
-
-        applyGarmentStyles();
-        updatePriceDisplay();
-        showToast("Design loaded.");
-    };
-
-    const openSavedDesignById = (id) => openSavedDesign(id);
-
-    const renderSavedDesigns = () => {
-        if (!savedList) return;
-        let designs = getDesignHistory();
-        if (activeSavedTab === "favorites") designs = designs.filter(design => design.favorite);
-
-        if (designs.length === 0) {
-            savedList.innerHTML = activeSavedTab === "favorites"
-                ? "<p>No favorite designs yet.</p>"
-                : "<p>No design history yet.</p>";
-            return;
-        }
-
-        savedList.innerHTML = designs.map((d, index) => `
-            <div class="saved-item" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; border-bottom:1px solid #ddd; padding-bottom:8px;">
-                <div>
-                    <strong>${d.productType === "hoodie" ? "Pullover Hoodie" : "Classic T-Shirt"}</strong>
-                    <p style="margin:4px 0; font-size:14px;">Size: ${d.size} | Color: ${d.color} | <strong>${d.price}</strong></p>
-                    ${d.createdAt ? `<small>${new Date(d.createdAt).toLocaleString()}</small>` : ""}
-                </div>
-                <div class="saved-item-actions">
-                    <button type="button" class="favorite-btn" data-id="${d.id}" title="Toggle favorite">${d.favorite ? "♥" : "♡"}</button>
-                    <button type="button" class="saved-open-btn" data-id="${d.id}" style="margin-right:4px; padding:4px 8px; cursor:pointer;">Open</button>
-                    <button type="button" class="saved-delete-btn" data-id="${d.id}" style="padding:4px 8px; background:#e74c3c; color:white; border:none; border-radius:4px; cursor:pointer;">Delete</button>
-                </div>
-            </div>
-        `).join("");
-
-        savedList.querySelectorAll(".saved-open-btn").forEach(btn => {
-            btn.addEventListener("click", () => {
-                openSavedDesignById(btn.dataset.id);
-            });
+            showToast("Design saved to history.");
         });
+    }
 
-        savedList.querySelectorAll(".favorite-btn").forEach(btn => {
-            btn.addEventListener("click", () => {
-                const history = getDesignHistory();
-                const design = history.find(item => item.id === btn.dataset.id);
-                if (!design) return;
-                design.favorite = !design.favorite;
-                persistDesignHistory(history);
-                renderSavedDesigns();
-                showToast(design.favorite ? "Added to Favorites." : "Removed from Favorites.");
-            });
-        });
+    if (loadDesignBtn) {
+        loadDesignBtn.addEventListener("click", () => openSavedPanel("history"));
+    }
 
-        savedList.querySelectorAll(".saved-delete-btn").forEach(btn => {
-            btn.addEventListener("click", () => {
-                const history = getDesignHistory().filter(item => item.id !== btn.dataset.id);
-                persistDesignHistory(history);
-                renderSavedDesigns();
-                updateCartCount();
-                showToast("Design deleted.");
-            });
-        });
-    };
-
-    if (cartBtn && savedPanel) {
-        cartBtn.addEventListener("click", () => {
-            renderSavedDesigns();
-            savedPanel.classList.toggle("studio-hidden");
-        });
+    if (cartBtn) {
+        cartBtn.addEventListener("click", () => openSavedPanel("history"));
     }
 
     if (closeSavedBtn && savedPanel) {
-        closeSavedBtn.addEventListener("click", () => {
-            savedPanel.classList.add("studio-hidden");
+        closeSavedBtn.addEventListener("click", () => savedPanel.classList.add("studio-hidden"));
+    }
+
+    if (resetDesignBtn) {
+        resetDesignBtn.addEventListener("click", () => {
+            currentSize = "S";
+            currentColor = "white";
+            currentCustomization = { text: "", position: "center", graphic: "", graphicSrc: "", customPicture: null };
+
+            sizeButtons.forEach(b => b.classList.toggle("active", b.getAttribute("data-size") === "S"));
+            colorButtons.forEach(b => {
+                const isWhite = b.getAttribute("data-color") === "white";
+                b.classList.toggle("active", isWhite);
+                b.style.borderColor = isWhite ? "#E06D53" : "transparent";
+            });
+            graphicButtons.forEach(b => {
+                b.classList.remove("active");
+                b.style.borderColor = "transparent";
+            });
+
+            if (summaryApparel) {
+                summaryApparel.textContent = currentProductType === "hoodie" ? "Pullover Hoodie" : "Classic T-Shirt";
+            }
+            if (summarySize) summarySize.textContent = "S";
+            if (summaryColor) summaryColor.textContent = "White";
+            if (customPictureProgress) customPictureProgress.hidden = true;
+            setCustomPictureError("");
+            if (customPictureNotice) customPictureNotice.textContent = "";
+
+            if (drawingCanvas && drawingCtx) {
+                drawingCtx.clearRect(0, 0, drawingCanvas.width, drawingCanvas.height);
+                drawingHistory = [];
+                saveDrawingState();
+                syncDrawingToOverlay();
+            }
+
+            clearSaveStatus();
+            applyGarmentStyles();
+            updatePriceDisplay();
+            showToast("Design reset.");
         });
     }
 
     if (logoutBtn) {
         logoutBtn.addEventListener("click", async () => {
             try {
-                const response = await fetch("/api/logout", { method: "POST" });
-                if (!response.ok) throw new Error("Unable to log out. Please try again.");
-                localStorage.removeItem("threadcraft_current_user");
-                window.location.href = "index.html";
-            } catch (error) {
-                showToast(error.message || "Unable to log out. Please try again.");
+                await fetch("/api/logout", { method: "POST", credentials: "include" });
+            } catch {
+                // Ignore network errors during logout redirect
             }
+            localStorage.removeItem("threadcraft_current_user");
+            window.location.href = "index.html";
         });
     }
 
-    if (saveDesignBtn) {
-        saveDesignBtn.addEventListener("click", () => {
-            const design = {
-                id: typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
-                productType: currentProductType,
-                size: currentSize,
-                color: currentColor,
-                price: totalPriceElem ? totalPriceElem.textContent : "₱350.00",
-                customization: currentCustomization,
-                drawingData: drawingCanvas ? drawingCanvas.toDataURL() : null,
-                createdAt: new Date().toISOString(),
-                favorite: false
-            };
-            saveDesignHistory(design);
-            updateCartCount();
-            alert("Design saved and added to your dashboard history.");
-            renderSavedDesigns();
-            if (savedPanel) savedPanel.classList.remove("studio-hidden");
-        });
-    }
-
-    if (loadDesignBtn) {
-        loadDesignBtn.addEventListener("click", () => {
-            renderSavedDesigns();
-            if (savedPanel) savedPanel.classList.remove("studio-hidden");
-        });
-    }
-
+    setPreviewMode(true);
     updateCartCount();
-
-    if (resetDesignBtn) {
-        resetDesignBtn.addEventListener("click", () => {
-            currentSize = 'S';
-            currentColor = 'white';
-            currentCustomization = { text: '', position: 'center', graphic: '', graphicSrc: '', customPicture: null };
-
-            if (drawingCanvas && drawingCtx) {
-                drawingCtx.clearRect(0, 0, drawingCanvas.width, drawingCanvas.height);
-                saveDrawingState();
-                syncDrawingToOverlay();
-            }
-
-            sizeButtons.forEach((b, idx) => {
-                if (idx === 0) b.classList.add("active");
-                else b.classList.remove("active");
-            });
-
-            colorButtons.forEach(b => {
-                if (b.getAttribute("data-color") === "white") b.style.borderColor = "#E06D53";
-                else b.style.borderColor = "transparent";
-            });
-
-            graphicButtons.forEach(b => {
-                b.classList.remove("active");
-                b.style.borderColor = "transparent";
-            });
-
-            applyGarmentStyles();
-            updatePriceDisplay();
-            showToast("Design reset to default.");
-        });
-    }
-
     applyGarmentStyles();
     updatePriceDisplay();
 });
