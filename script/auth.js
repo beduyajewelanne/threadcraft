@@ -53,8 +53,8 @@ document.addEventListener("DOMContentLoaded", function () {
         };
 
         const checkPassword = function () {
-            if (passwordField.value.length > 0 && passwordField.value.length < 6) {
-                setFieldError(passwordField, passwordError, "Password must be at least 6 characters.");
+            if (passwordField.value.length > 0 && passwordField.value.length < 8) {
+                setFieldError(passwordField, passwordError, "Password must be at least 8 characters.");
                 return;
             }
             setFieldError(passwordField, passwordError, "");
@@ -89,8 +89,8 @@ document.addEventListener("DOMContentLoaded", function () {
             setFieldError(passwordField, passwordError, "");
             setFieldError(confirmField, confirmError, "");
 
-            if (password.length < 6) {
-                setFieldError(passwordField, passwordError, "Password must be at least 6 characters.");
+            if (password.length < 8) {
+                setFieldError(passwordField, passwordError, "Password must be at least 8 characters.");
                 showAuthMessage("Please fix the errors below.", "error");
                 passwordField.focus();
                 return;

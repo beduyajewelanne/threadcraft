@@ -523,15 +523,16 @@ document.addEventListener("DOMContentLoaded", async () => {
         const textAddon = currentCustomization.text && currentCustomization.text.trim().length > 0 ? 50.00 : 0.00;
         const graphicAddon = currentCustomization.graphic ? 75.00 : 0.00;
         const total = base + sizeAddon + colorAddon + textAddon + graphicAddon;
+        const formatCurrency = amount => `₱${amount.toFixed(2)}`;
 
-        if (currentPriceElem) currentPriceElem.textContent = `₱${total.toFixed(2)}`;
-        if (basePriceElem) basePriceElem.textContent = `₱${base.toFixed(2)}`;
-        if (sizePriceElem) sizePriceElem.textContent = `₱${sizeAddon.toFixed(2)}`;
-        if (colorPriceElem) colorPriceElem.textContent = `₱${colorAddon.toFixed(2)}`;
-        if (textPriceElem) textPriceElem.textContent = `₱${textAddon.toFixed(2)}`;
-        if (graphicPriceElem) graphicPriceElem.textContent = `₱${graphicAddon.toFixed(2)}`;
-        if (totalPriceElem) totalPriceElem.textContent = `₱${total.toFixed(2)}`;
-        if (summaryPrice) summaryPrice.textContent = `₱${total.toFixed(2)}`;
+        if (currentPriceElem) currentPriceElem.textContent = formatCurrency(total);
+        if (basePriceElem) basePriceElem.textContent = formatCurrency(base);
+        if (sizePriceElem) sizePriceElem.textContent = formatCurrency(sizeAddon);
+        if (colorPriceElem) colorPriceElem.textContent = formatCurrency(colorAddon);
+        if (textPriceElem) textPriceElem.textContent = formatCurrency(textAddon);
+        if (graphicPriceElem) graphicPriceElem.textContent = formatCurrency(graphicAddon);
+        if (totalPriceElem) totalPriceElem.textContent = formatCurrency(total);
+        if (summaryPrice) summaryPrice.textContent = formatCurrency(total);
     };
 
     const syncUIWithCurrentView = () => {
@@ -860,7 +861,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             <div class="saved-item" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; border-bottom:1px solid #ddd; padding-bottom:8px;">
                 <div>
                     <strong>${d.productType === "hoodie" ? "Pullover Hoodie" : "Classic T-Shirt"}</strong>
-                    <p style="margin:4px 0; font-size:14px;">Size: ${d.size} | Color: ${d.color} | <strong>${d.price || d.totalPrice || ""}</strong></p>
+                    <p style="margin:4px 0; font-size:14px;">Size: ${d.size} | Color: ${d.color} | <strong>₱${String(d.price || d.totalPrice || "").replace(/^(?:₱\s*)+/, "")}</strong></p>
                     ${d.createdAt ? `<small>${new Date(d.createdAt).toLocaleString()}</small>` : ""}
                 </div>
                 <div class="saved-item-actions">
@@ -902,13 +903,15 @@ document.addEventListener("DOMContentLoaded", async () => {
         savedPanel.className = "studio-hidden";
         savedPanel.innerHTML = `
             <div class="saved-panel-card">
-                <h3>Your Designs</h3>
+                <div class="saved-panel-header">
+                    <h3>My Saved Designs</h3>
+                    <button type="button" id="close-saved" aria-label="Close saved designs">&times;</button>
+                </div>
                 <div class="saved-tabs">
                     <button type="button" data-saved-tab="history" class="active">History</button>
                     <button type="button" data-saved-tab="favorites">Favorites</button>
                 </div>
                 <div id="saved-list"></div>
-                <button type="button" id="close-saved">Close</button>
             </div>`;
         document.body.appendChild(savedPanel);
         savedList = document.getElementById("saved-list");
@@ -945,7 +948,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         sizeButtons.forEach(b => b.classList.toggle("active", b.getAttribute("data-size") === currentSize));
         colorButtons.forEach(b => {
-            b.style.borderColor = b.getAttribute("data-color") === currentColor ? "#E06D53" : "transparent";
+            const isSelected = b.getAttribute("data-color") === currentColor;
+            b.classList.toggle("active", isSelected);
+            b.style.borderColor = isSelected ? "#E06D53" : "transparent";
         });
         graphicButtons.forEach(b => {
             const isSelected = currentCustomization.graphic && b.getAttribute("data-graphic") === currentCustomization.graphic;

@@ -117,8 +117,8 @@ app.post("/api/signup", async (req, res) => {
     const password = typeof body.password === "string" ? body.password : "";
 
     if (!fullname || fullname.length > 100 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-        || password.length < 6 || password.length > 128) {
-        return res.status(400).json({ error: "Enter a valid name, email, and password (6 to 128 characters)." });
+        || password.length < 8 || password.length > 128) {
+        return res.status(400).json({ error: "Enter a valid name, email, and password (8 to 128 characters)." });
     }
 
     try {
