@@ -1,27 +1,51 @@
+const appBase = new URL("./", document.currentScript.src);
+
 document.addEventListener("DOMContentLoaded", async () => {
+    const appUrl = path => new URL(path.replace(/^\/+/, ""), appBase).toString();
     const isCustomerPage = document.body.classList.contains("customer-page");
     let currentUser = null;
-    try {
-        currentUser = JSON.parse(localStorage.getItem("threadcraft_current_user"));
-    } catch {
-        localStorage.removeItem("threadcraft_current_user");
-    }
-
     if (isCustomerPage) {
         try {
-            const response = await fetch("/api/me");
+            const response = await fetch(appUrl("/api/me"), { credentials: "same-origin" });
             if (!response.ok) {
-                localStorage.removeItem("threadcraft_current_user");
-                window.location.href = "index.html";
-                return;
+                if (response.status === 401) {
+                    window.location.replace(appUrl("Auth%20index/login.html"));
+                    return;
+                }
+                const saveStatus = document.getElementById("save-status");
+                if (saveStatus) saveStatus.textContent = "The server is unavailable. Please try again later.";
             }
-            currentUser = await response.json();
-            localStorage.setItem("threadcraft_current_user", JSON.stringify(currentUser));
-        } catch {
-            window.location.href = "index.html";
-            return;
+            if (response.ok) currentUser = await response.json();
+        } catch (error) {
+            const saveStatus = document.getElementById("save-status");
+            if (saveStatus) saveStatus.textContent = "The server is unavailable. Please try again later.";
         }
     }
+    const requestApi = async (endpoint, options = {}) => {
+        let response;
+        try {
+            response = await fetch(appUrl(endpoint), { credentials: "same-origin", ...options });
+        } catch {
+            throw new Error("The server is unavailable. Please try again later.");
+        }
+
+        let result = {};
+        if (response.status !== 204) {
+            try {
+                result = await response.json();
+            } catch {
+                throw new Error("The server returned an invalid response.");
+            }
+        }
+        if (response.status === 401) {
+            window.location.replace(appUrl("Auth%20index/login.html"));
+            throw new Error("Please log in to continue.");
+        }
+        if (!response.ok) {
+            throw new Error(result.error || "The request could not be completed.");
+        }
+        return result;
+    };
 
     const catalogView = document.getElementById("product-catalog");
     const customizationStudio = document.getElementById("customization-studio");
@@ -83,16 +107,31 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     const sizeButtons = document.querySelectorAll(".size-card-btn");
     const colorButtons = document.querySelectorAll(".color-option");
-    const customTextInput = document.getElementById("custom-text");
-    const textPositionSelect = document.getElementById("text-position");
     const graphicButtons = document.querySelectorAll(".graphic-option");
+    const customTextInput = document.getElementById("custom-text");
+    const customTextCounter = document.getElementById("custom-text-counter");
+    const textPositionSelect = document.getElementById("text-position");
     const removeGraphicBtn = document.getElementById("remove-graphic");
 
     const drawingCanvas = document.getElementById("drawing-canvas");
     const drawingCtx = drawingCanvas ? drawingCanvas.getContext("2d") : null;
     const brushSizeInput = document.getElementById("brush-size");
+    const brushSizeValue = document.getElementById("brush-size-value");
     const clearDrawingBtn = document.getElementById("clear-drawing");
     const undoDrawingBtn = document.getElementById("undo-drawing");
+    const setSelection = (buttons, selected) => buttons.forEach(button => {
+        const isSelected = button === selected;
+        button.classList.toggle("active", isSelected);
+        button.setAttribute("aria-pressed", String(isSelected));
+    });
+    const updateTextCounter = () => {
+        if (customTextInput && customTextCounter) {
+            customTextCounter.textContent = `${customTextInput.value.length} / ${customTextInput.maxLength} characters`;
+        }
+    };
+    const updateBrushSizeValue = () => {
+        if (brushSizeInput && brushSizeValue) brushSizeValue.textContent = `${brushSizeInput.value} px`;
+    };
 
     let overlayContainer = document.getElementById("model-overlay-container");
     if (!overlayContainer && garmentContainer) {
@@ -118,6 +157,21 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
     const customizationArtworkCanvas = document.createElement("canvas");
 
+    const reportRenderingError = reason => {
+        if (!currentUser) return;
+        requestApi("/api/logs", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ category: "RENDERING", reason })
+        }).catch(error => console.error("Could not report rendering error:", error));
+    };
+    if (modelViewer) {
+        modelViewer.addEventListener("error", () => reportRenderingError("The 3D apparel preview failed to load."));
+    }
+    if (garment2dPreview) {
+        garment2dPreview.addEventListener("error", () => reportRenderingError("The 2D apparel preview failed to load."));
+    }
+
     const overlayText = document.getElementById("overlay-text");
     const overlayGraphic = document.getElementById("overlay-graphic");
     const overlayCustomPicture = document.getElementById("overlay-custom-picture");
@@ -141,8 +195,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const cartBtn = document.getElementById("cart-btn") || document.querySelector(".cart-btn");
     const logoutBtn = document.getElementById("logout-btn") || document.querySelector(".logout-btn");
 
-    const designsKey = currentUser ? `threadcraft_designs_${currentUser.email}` : "threadcraft_guest_cart";
-    const historyKey = currentUser ? `threadcraft_history_${currentUser.email}` : "threadcraft_guest_history";
+    let designHistory = [];
 
     let drawingHistory = [];
     let isDrawing = false;
@@ -182,23 +235,25 @@ document.addEventListener("DOMContentLoaded", async () => {
         drawingCtx.lineJoin = "round";
         saveDrawingState();
 
+        let keyboardDrawPosition = { x: drawingCanvas.width / 2, y: drawingCanvas.height / 2 };
+
         const getPos = (e) => {
             const rect = drawingCanvas.getBoundingClientRect();
-            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
             const scaleX = rect.width ? drawingCanvas.width / rect.width : 1;
             const scaleY = rect.height ? drawingCanvas.height / rect.height : 1;
             return {
-                x: (clientX - rect.left) * scaleX,
-                y: (clientY - rect.top) * scaleY
+                x: (e.clientX - rect.left) * scaleX,
+                y: (e.clientY - rect.top) * scaleY
             };
         };
 
         const startDraw = (e) => {
+            e.preventDefault();
             isDrawing = true;
             const pos = getPos(e);
             drawingCtx.beginPath();
             drawingCtx.moveTo(pos.x, pos.y);
+            if (drawingCanvas.setPointerCapture) drawingCanvas.setPointerCapture(e.pointerId);
         };
 
         const draw = (e) => {
@@ -219,18 +274,41 @@ document.addEventListener("DOMContentLoaded", async () => {
             }
         };
 
-        drawingCanvas.addEventListener("mousedown", startDraw);
-        drawingCanvas.addEventListener("mousemove", draw);
-        drawingCanvas.addEventListener("mouseup", stopDraw);
-        drawingCanvas.addEventListener("mouseleave", stopDraw);
+        drawingCanvas.addEventListener("pointerdown", startDraw);
+        drawingCanvas.addEventListener("pointermove", draw);
+        drawingCanvas.addEventListener("pointerup", stopDraw);
+        drawingCanvas.addEventListener("pointercancel", stopDraw);
+        drawingCanvas.addEventListener("lostpointercapture", stopDraw);
+        drawingCanvas.addEventListener("keydown", event => {
+            const movement = {
+                ArrowUp: { x: 0, y: -1 },
+                ArrowDown: { x: 0, y: 1 },
+                ArrowLeft: { x: -1, y: 0 },
+                ArrowRight: { x: 1, y: 0 }
+            }[event.key];
+            if (!movement) return;
 
-        drawingCanvas.addEventListener("touchstart", startDraw, { passive: false });
-        drawingCanvas.addEventListener("touchmove", draw, { passive: false });
-        drawingCanvas.addEventListener("touchend", stopDraw);
+            event.preventDefault();
+            const step = event.shiftKey ? 20 : 10;
+            const next = {
+                x: Math.max(0, Math.min(drawingCanvas.width, keyboardDrawPosition.x + movement.x * step)),
+                y: Math.max(0, Math.min(drawingCanvas.height, keyboardDrawPosition.y + movement.y * step))
+            };
+            drawingCtx.beginPath();
+            drawingCtx.moveTo(keyboardDrawPosition.x, keyboardDrawPosition.y);
+            drawingCtx.lineTo(next.x, next.y);
+            drawingCtx.lineWidth = brushSizeInput ? Number(brushSizeInput.value) : 5;
+            drawingCtx.strokeStyle = "#1E232A";
+            drawingCtx.stroke();
+            keyboardDrawPosition = next;
+            saveDrawingState();
+            syncDrawingToOverlay();
+        });
 
         if (clearDrawingBtn) {
             clearDrawingBtn.addEventListener("click", () => {
                 drawingCtx.clearRect(0, 0, drawingCanvas.width, drawingCanvas.height);
+                keyboardDrawPosition = { x: drawingCanvas.width / 2, y: drawingCanvas.height / 2 };
                 saveDrawingState();
                 syncDrawingToOverlay();
             });
@@ -249,6 +327,10 @@ document.addEventListener("DOMContentLoaded", async () => {
                 syncDrawingToOverlay();
             });
         }
+    }
+    if (brushSizeInput) {
+        brushSizeInput.addEventListener("input", updateBrushSizeValue);
+        updateBrushSizeValue();
     }
 
     const prices = { tshirt: 350.00, hoodie: 650.00 };
@@ -539,6 +621,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (customTextInput && customTextInput.value !== currentCustomization.text) {
             customTextInput.value = currentCustomization.text;
         }
+        updateTextCounter();
 
         if (overlayText) {
             overlayText.textContent = currentCustomization.text;
@@ -617,67 +700,12 @@ document.addEventListener("DOMContentLoaded", async () => {
         syncUIWithCurrentView();
     };
 
-    const getSavedDesigns = () => {
-        try {
-            return JSON.parse(localStorage.getItem(designsKey)) || [];
-        } catch {
-            return [];
-        }
-    };
-
-    const getDesignHistory = () => {
-        try {
-            return JSON.parse(localStorage.getItem(historyKey)) || [];
-        } catch {
-            return [];
-        }
-    };
-
-    const persistDesignHistory = (history) => {
-        const serializedHistory = JSON.stringify(history);
-        localStorage.setItem(historyKey, serializedHistory);
-        localStorage.setItem(designsKey, serializedHistory);
-    };
+    const getDesignHistory = () => designHistory;
 
     const updateCartCount = () => {
         const badge = document.getElementById("cart-count") || (cartBtn ? cartBtn.querySelector("span") : null);
         if (badge) badge.textContent = getDesignHistory().length;
     };
-
-    const saveDesignHistory = (design) => {
-        const history = getDesignHistory();
-        const entry = {
-            ...design,
-            id: design.id || (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`),
-            createdAt: design.createdAt || new Date().toISOString(),
-            favorite: Boolean(design.favorite)
-        };
-        const existingIndex = history.findIndex(item => item.id === entry.id);
-        if (existingIndex >= 0) history[existingIndex] = entry;
-        else history.unshift(entry);
-        persistDesignHistory(history);
-        return entry;
-    };
-
-    const hasDesignHistory = localStorage.getItem(historyKey) !== null;
-    const legacyCartDesigns = hasDesignHistory ? [] : getSavedDesigns();
-    if (legacyCartDesigns.length > 0) {
-        const history = getDesignHistory();
-        legacyCartDesigns.forEach(design => {
-            const alreadyInHistory = design.id && history.some(entry => entry.id === design.id);
-            if (!alreadyInHistory) {
-                history.push({
-                    ...design,
-                    id: design.id || `${Date.now()}-${Math.random()}`,
-                    createdAt: design.createdAt || new Date().toISOString(),
-                    favorite: Boolean(design.favorite)
-                });
-            }
-        });
-        persistDesignHistory(history);
-    } else if (hasDesignHistory) {
-        persistDesignHistory(getDesignHistory());
-    }
 
     const catalogProducts = [
         { type: "tshirt", name: "Classic T-Shirt", price: 350, image: "image/product/2D_product_plain_white_tshirt.png" },
@@ -857,42 +885,65 @@ document.addEventListener("DOMContentLoaded", async () => {
             return;
         }
 
-        savedList.innerHTML = designs.map((d) => `
+        const escapeHtml = value => String(value).replace(/[&<>"']/g, character => ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            "\"": "&quot;",
+            "'": "&#39;"
+        })[character]);
+        savedList.innerHTML = designs.map((d) => {
+            const designName = d.productType === "hoodie" ? "Pullover Hoodie" : "Classic T-Shirt";
+            const favoriteAction = d.favorite
+                ? `Remove ${designName} from favorites`
+                : `Add ${designName} to favorites`;
+            return `
             <div class="saved-item" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; border-bottom:1px solid #ddd; padding-bottom:8px;">
                 <div>
-                    <strong>${d.productType === "hoodie" ? "Pullover Hoodie" : "Classic T-Shirt"}</strong>
-                    <p style="margin:4px 0; font-size:14px;">Size: ${d.size} | Color: ${d.color} | <strong>₱${String(d.price || d.totalPrice || "").replace(/^(?:₱\s*)+/, "")}</strong></p>
-                    ${d.createdAt ? `<small>${new Date(d.createdAt).toLocaleString()}</small>` : ""}
+                    <strong>${designName}</strong>
+                    <p style="margin:4px 0; font-size:14px;">Size: ${escapeHtml(d.size)} | Color: ${escapeHtml(d.color)} | <strong>${escapeHtml(d.price || d.totalPrice || "")}</strong></p>
+                    ${d.createdAt ? `<small>${escapeHtml(new Date(d.createdAt).toLocaleString())}</small>` : ""}
                 </div>
                 <div class="saved-item-actions">
-                    <button type="button" class="favorite-btn" data-id="${d.id}" title="Toggle favorite">${d.favorite ? "♥" : "♡"}</button>
-                    <button type="button" class="saved-open-btn" data-id="${d.id}" style="margin-right:4px; padding:4px 8px; cursor:pointer;">Open</button>
-                    <button type="button" class="saved-delete-btn" data-id="${d.id}" style="padding:4px 8px; background:#e74c3c; color:white; border:none; border-radius:4px; cursor:pointer;">Delete</button>
+                    <button type="button" class="favorite-btn" data-id="${escapeHtml(d.id)}" title="${favoriteAction}" aria-label="${favoriteAction}" aria-pressed="${d.favorite ? "true" : "false"}">${d.favorite ? "♥" : "♡"}</button>
+                    <button type="button" class="saved-open-btn" data-id="${escapeHtml(d.id)}" style="margin-right:4px; padding:4px 8px; cursor:pointer;">Open</button>
+                    <button type="button" class="saved-delete-btn" data-id="${escapeHtml(d.id)}" style="padding:4px 8px; background:#A12A22; color:white; border:none; border-radius:4px; cursor:pointer;">Delete</button>
                 </div>
             </div>
-        `).join("");
+        `; }).join("");
 
         savedList.querySelectorAll(".saved-open-btn").forEach(btn => {
             btn.addEventListener("click", () => openSavedDesign(btn.dataset.id));
         });
 
         savedList.querySelectorAll(".favorite-btn").forEach(btn => {
-            btn.addEventListener("click", () => {
-                const history = getDesignHistory();
-                const target = history.find(item => item.id === btn.dataset.id);
+            btn.addEventListener("click", async () => {
+                const target = getDesignHistory().find(item => item.id === btn.dataset.id);
                 if (!target) return;
-                target.favorite = !target.favorite;
-                persistDesignHistory(history);
-                renderSavedDesigns();
+                try {
+                    const result = await requestApi(`/api/designs/${encodeURIComponent(target.id)}/favorite`, {
+                        method: "PUT",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ favorite: !target.favorite })
+                    });
+                    target.favorite = result.favorite;
+                    renderSavedDesigns();
+                } catch (error) {
+                    showToast(error.message);
+                }
             });
         });
 
         savedList.querySelectorAll(".saved-delete-btn").forEach(btn => {
-            btn.addEventListener("click", () => {
-                const filtered = getDesignHistory().filter(item => item.id !== btn.dataset.id);
-                persistDesignHistory(filtered);
-                updateCartCount();
-                renderSavedDesigns();
+            btn.addEventListener("click", async () => {
+                try {
+                    await requestApi(`/api/designs/${encodeURIComponent(btn.dataset.id)}`, { method: "DELETE" });
+                    designHistory = designHistory.filter(item => item.id !== btn.dataset.id);
+                    updateCartCount();
+                    renderSavedDesigns();
+                } catch (error) {
+                    showToast(error.message);
+                }
             });
         });
     };
@@ -921,7 +972,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             tab.addEventListener("click", () => {
                 activeSavedTab = tab.dataset.savedTab;
                 savedPanel.querySelectorAll("[data-saved-tab]").forEach(item => item.classList.toggle("active", item === tab));
-                renderSavedDesigns();
+                openSavedPanel(activeSavedTab);
             });
         });
     }
@@ -946,17 +997,9 @@ document.addEventListener("DOMContentLoaded", async () => {
             ...(state.customization || {})
         };
 
-        sizeButtons.forEach(b => b.classList.toggle("active", b.getAttribute("data-size") === currentSize));
-        colorButtons.forEach(b => {
-            const isSelected = b.getAttribute("data-color") === currentColor;
-            b.classList.toggle("active", isSelected);
-            b.style.borderColor = isSelected ? "#E06D53" : "transparent";
-        });
-        graphicButtons.forEach(b => {
-            const isSelected = currentCustomization.graphic && b.getAttribute("data-graphic") === currentCustomization.graphic;
-            b.classList.toggle("active", isSelected);
-            b.style.borderColor = isSelected ? "#E06D53" : "transparent";
-        });
+        setSelection(sizeButtons, Array.from(sizeButtons).find(button => button.dataset.size === currentSize));
+        setSelection(colorButtons, Array.from(colorButtons).find(button => button.dataset.color === currentColor));
+        setSelection(graphicButtons, Array.from(graphicButtons).find(button => button.dataset.graphic === currentCustomization.graphic));
 
         if (summaryApparel) summaryApparel.textContent = currentProductType === "hoodie" ? "Pullover Hoodie" : "Classic T-Shirt";
         if (summarySize) summarySize.textContent = currentSize;
@@ -1059,7 +1102,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             toast.id = "toast";
             document.body.appendChild(toast);
         }
-        toast.style.cssText = "position:fixed; bottom:30px; right:30px; background:#E06D53; color:#FDFBF7; padding:14px 24px; border-radius:8px; z-index:9999; font-weight:600; font-size:15px; box-shadow:0 6px 16px rgba(0,0,0,0.2); transition:opacity 0.3s ease;";
+        toast.style.cssText = "position:fixed; bottom:30px; right:30px; background:#A9432C; color:#FDFBF7; padding:14px 24px; border-radius:8px; z-index:9999; font-weight:600; font-size:15px; box-shadow:0 6px 16px rgba(0,0,0,0.2); transition:opacity 0.3s ease;";
         toast.textContent = message;
         toast.style.display = "block";
         toast.style.opacity = "1";
@@ -1077,7 +1120,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const request = new XMLHttpRequest();
         const formData = new FormData();
         formData.append("picture", file, file.name);
-        request.open("POST", "/api/images");
+        request.open("POST", appUrl("/api/images"));
         request.withCredentials = true;
         request.upload.addEventListener("progress", (event) => {
             if (!event.lengthComputable) return;
@@ -1158,7 +1201,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         btn.addEventListener("click", (e) => {
             const targetBtn = e.currentTarget;
             currentSize = targetBtn.getAttribute("data-size") || "S";
-            sizeButtons.forEach(b => b.classList.toggle("active", b === targetBtn));
+            setSelection(sizeButtons, targetBtn);
             if (summarySize) summarySize.textContent = currentSize;
             updatePriceDisplay();
         });
@@ -1166,12 +1209,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     colorButtons.forEach(btn => {
         btn.addEventListener("click", () => {
-            colorButtons.forEach(b => {
-                b.classList.remove("active");
-                b.style.borderColor = "transparent";
-            });
-            btn.classList.add("active");
-            btn.style.borderColor = "#E06D53";
+            setSelection(colorButtons, btn);
             currentColor = btn.getAttribute("data-color") || "white";
             if (summaryColor) {
                 summaryColor.textContent = btn.textContent.trim()
@@ -1185,6 +1223,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (customTextInput) {
         customTextInput.addEventListener("input", (e) => {
             currentCustomization.text = e.target.value;
+            updateTextCounter();
             syncUIWithCurrentView();
             updatePriceDisplay();
         });
@@ -1207,12 +1246,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             currentCustomization.graphic = graphicType;
             currentCustomization.graphicSrc = path;
 
-            graphicButtons.forEach(b => {
-                b.classList.remove("active");
-                b.style.borderColor = "transparent";
-            });
-            btn.classList.add("active");
-            btn.style.borderColor = "#E06D53";
+            setSelection(graphicButtons, btn);
 
             syncUIWithCurrentView();
             updatePriceDisplay();
@@ -1223,10 +1257,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         removeGraphicBtn.addEventListener("click", () => {
             currentCustomization.graphic = "";
             currentCustomization.graphicSrc = "";
-            graphicButtons.forEach(b => {
-                b.classList.remove("active");
-                b.style.borderColor = "transparent";
-            });
+            setSelection(graphicButtons, null);
             syncUIWithCurrentView();
             updatePriceDisplay();
         });
@@ -1342,24 +1373,31 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
     }
 
-    const openSavedPanel = (tab = activeSavedTab) => {
+    const openSavedPanel = async (tab = activeSavedTab) => {
         if (!savedPanel) return;
         activeSavedTab = tab;
         savedPanel.querySelectorAll("[data-saved-tab]").forEach(item => {
             item.classList.toggle("active", item.dataset.savedTab === activeSavedTab);
         });
-        renderSavedDesigns();
-        savedPanel.classList.remove("studio-hidden");
+        try {
+            const result = await requestApi(`/api/designs?tab=${encodeURIComponent(activeSavedTab)}`);
+            designHistory = result.designs;
+            updateCartCount();
+            renderSavedDesigns();
+            savedPanel.classList.remove("studio-hidden");
+        } catch (error) {
+            showToast(error.message);
+        }
     };
 
     if (saveDesignBtn) {
-        saveDesignBtn.addEventListener("click", () => {
+        saveDesignBtn.addEventListener("click", async () => {
             const summary = buildDesignSummary();
             const drawingData = drawingCanvas && !isCanvasBlank(drawingCanvas)
                 ? drawingCanvas.toDataURL("image/png")
                 : "";
 
-            saveDesignHistory({
+            const design = {
                 productType: currentProductType,
                 size: currentSize,
                 color: currentColor,
@@ -1368,14 +1406,25 @@ document.addEventListener("DOMContentLoaded", async () => {
                 customization: { ...currentCustomization },
                 drawingData,
                 drawingDataUrl: drawingData
-            });
+            };
 
-            updateCartCount();
-            if (saveStatusElem) {
-                saveStatusElem.textContent = "Saved to design history.";
-                saveStatusElem.setAttribute("data-state", "saved");
+            try {
+                const result = await requestApi("/api/designs", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(design)
+                });
+                designHistory.unshift(result.design);
+                updateCartCount();
+                if (saveStatusElem) {
+                    saveStatusElem.textContent = "Saved to your account.";
+                    saveStatusElem.setAttribute("data-state", "saved");
+                }
+                showToast("Design saved to your account.");
+            } catch (error) {
+                if (saveStatusElem) saveStatusElem.textContent = error.message;
+                showToast(error.message);
             }
-            showToast("Design saved to history.");
         });
     }
 
@@ -1397,16 +1446,9 @@ document.addEventListener("DOMContentLoaded", async () => {
             currentColor = "white";
             currentCustomization = { text: "", position: "center", graphic: "", graphicSrc: "", customPicture: null };
 
-            sizeButtons.forEach(b => b.classList.toggle("active", b.getAttribute("data-size") === "S"));
-            colorButtons.forEach(b => {
-                const isWhite = b.getAttribute("data-color") === "white";
-                b.classList.toggle("active", isWhite);
-                b.style.borderColor = isWhite ? "#E06D53" : "transparent";
-            });
-            graphicButtons.forEach(b => {
-                b.classList.remove("active");
-                b.style.borderColor = "transparent";
-            });
+            setSelection(sizeButtons, Array.from(sizeButtons).find(button => button.dataset.size === "S"));
+            setSelection(colorButtons, Array.from(colorButtons).find(button => button.dataset.color === "white"));
+            setSelection(graphicButtons, null);
 
             if (summaryApparel) {
                 summaryApparel.textContent = currentProductType === "hoodie" ? "Pullover Hoodie" : "Classic T-Shirt";
@@ -1434,12 +1476,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (logoutBtn) {
         logoutBtn.addEventListener("click", async () => {
             try {
-                await fetch("/api/logout", { method: "POST", credentials: "include" });
-            } catch {
-                // Ignore network errors during logout redirect
+                await requestApi("/api/logout", { method: "POST" });
+                window.location.replace(appUrl("index.php"));
+            } catch (error) {
+                showToast(error.message);
             }
-            localStorage.removeItem("threadcraft_current_user");
-            window.location.href = "index.html";
         });
     }
 
@@ -1447,4 +1488,25 @@ document.addEventListener("DOMContentLoaded", async () => {
     updateCartCount();
     applyGarmentStyles();
     updatePriceDisplay();
+
+    if (currentUser) {
+        try {
+            const result = await requestApi("/api/designs");
+            designHistory = result.designs;
+            updateCartCount();
+        } catch (error) {
+            if (saveStatusElem) saveStatusElem.textContent = error.message;
+        }
+    }
+
+    if (isCustomerPage) {
+        window.addEventListener("pageshow", async event => {
+            if (!event.persisted) return;
+            try {
+                await requestApi("/api/me");
+            } catch (error) {
+                if (saveStatusElem) saveStatusElem.textContent = error.message;
+            }
+        });
+    }
 });

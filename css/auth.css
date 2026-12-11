@@ -1,7 +1,9 @@
 :root {
     --bg-warm-linen: #F6F4EE;
     --surface-dark-slate: #1E232A;
-    --accent-terracotta: #E06D53;
+    --accent-terracotta: #A9432C;
+    --accent-terracotta-hover: #84351F;
+    --accent-terracotta-light: #FF9A82;
     --accent-raw-canvas: #EFEAE1;
     --canvas-white: #FFFFFF;
     --text-charcoal: #181A1D;
@@ -13,6 +15,12 @@
     box-sizing: border-box;
     margin: 0;
     padding: 0;
+}
+
+:focus-visible {
+    outline: 3px solid var(--surface-dark-slate);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 5px #F4C95D;
 }
 
 body {
@@ -79,7 +87,7 @@ body {
 }
 
 .back-btn:hover {
-    background-color: #E06D53;
+    background-color: var(--accent-terracotta-hover);
 }
 
 .brand {
@@ -109,6 +117,17 @@ body {
     font-size: 12px;
     color: #A0A5AD;
     margin-bottom: 24px;
+    line-height: 1.4;
+}
+
+.noscript-notice {
+    margin-bottom: 16px;
+    padding: 12px;
+    border: 2px solid var(--accent-terracotta);
+    border-radius: 10px;
+    background: var(--surface-dark-slate);
+    color: var(--text-warm-milk);
+    font-weight: 600;
     line-height: 1.4;
 }
 
@@ -142,10 +161,19 @@ body {
     border-color: var(--accent-terracotta);
 }
 
+.input-group input::placeholder {
+    color: #59534D;
+    opacity: 1;
+}
+
 .password-wrapper {
     position: relative;
     display: flex;
     align-items: center;
+}
+
+.password-wrapper input {
+    padding-right: 52px;
 }
 
 .password-toggle {
@@ -156,24 +184,20 @@ body {
     cursor: pointer;
     display: flex;
     align-items: center;
-    padding: 4px;
+    width: 36px;
+    height: 36px;
+    justify-content: center;
+    padding: 6px;
+    border-radius: 50%;
+}
+
+.password-toggle:hover {
+    background: rgba(30, 35, 42, 0.1);
 }
 
 .password-toggle img {
     width: 20px;
     height: 20px;
-}
-
-/* Links & Buttons */
-.forgot {
-    text-align: right;
-    margin-bottom: 20px;
-}
-
-.forgot a {
-    font-size: 12px;
-    color: var(--accent-terracotta);
-    text-decoration: none;
 }
 
 .login-btn {
@@ -190,7 +214,7 @@ body {
 }
 
 .login-btn:hover {
-    background-color: #c85a42;
+    background-color: var(--accent-terracotta-hover);
 }
 
 /* Back to browse */
@@ -212,8 +236,8 @@ body {
 }
 
 .back-browse-btn:hover {
-    background-color: var(--accent-terracotta);
-    border-color: var(--accent-terracotta);
+    background-color: var(--accent-terracotta-hover);
+    border-color: var(--accent-terracotta-hover);
 }
 
 .account-text {
@@ -223,7 +247,7 @@ body {
 }
 
 .account-text a {
-    color: var(--accent-terracotta);
+    color: var(--accent-terracotta-light);
     text-decoration: none;
     font-weight: 600;
 }
@@ -349,4 +373,14 @@ body {
     background-color: rgba(224, 109, 83, 0.15);
     border: 1px solid var(--accent-terracotta);
     color: #F4B4A6;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+    outline: 3px solid var(--surface-dark-slate);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 5px #F4C95D;
 }

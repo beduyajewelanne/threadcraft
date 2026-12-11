@@ -1,16 +1,24 @@
+<?php
+require_once __DIR__ . '/bootstrap.php';
+send_no_store_headers();
+if (!isset($_SESSION['user_id'])) {
+    header('Location: Auth%20index/login.html');
+    exit;
+}
+?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ThreadCraft - Custom Apparel Studio</title>
-    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/style.css?v=ui-cleanup-2">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 </head>
 
-<body>
+<body class="customer-page">
     <header>
         <div class="header-logo">
             <img src="image/ThreadCraft (Logo).svg" alt="ThreadCraft Logo">
@@ -21,11 +29,14 @@
         </div>
 
         <div class="header-auth-buttons">
-            <button type="button" id="cart-btn" class="auth-link-btn cart-btn">Cart (<span id="cart-count">0</span>)</button>
-            <a href="Auth Index/login.html" class="auth-link-btn login">Login</a>
-            <a href="Auth Index/signup.html" class="auth-link-btn register">Register</a>
+            <button type="button" id="cart-btn" class="cart-btn" title="Open saved designs" aria-label="My Designs">
+                My Designs (<span id="cart-count" aria-hidden="true">0</span>)
+            </button>
+            <button type="button" id="logout-btn" class="logout-btn">Logout</button>
         </div>
     </header>
+
+    <noscript><div class="noscript-notice" role="status">JavaScript is required to customize, draw, and save designs. Enable JavaScript to use the studio.</div></noscript>
 
     <main id="studio">
         <section id="product-catalog" class="catalog-view">
@@ -81,7 +92,7 @@
                                 <button type="button" id="view-3d-btn" aria-pressed="true">3D</button>
                             </div>
                             <button type="button" id="rotate-btn" title="Toggle Auto-Rotate" aria-label="Toggle auto-rotate">
-                                <img src="image/arrow.png" alt="Rotate" width="28" height="28">
+                                <img src="image/rotate.png" alt="" aria-hidden="true" width="28" height="28">
                             </button>
                         </div>
                         <p id="preview-hint">Drag the garment or use the arrow keys and rotation buttons.</p>
@@ -100,11 +111,11 @@
                 <section id="size-selector">
                     <h3>1. Choose Size</h3>
                     <div class="size-options">
-                        <button type="button" class="size-card-btn active" data-size="S"><span>S</span></button>
-                        <button type="button" class="size-card-btn" data-size="M"><span>M</span></button>
-                        <button type="button" class="size-card-btn" data-size="L"><span>L</span></button>
-                        <button type="button" class="size-card-btn" data-size="XL"><span>XL</span></button>
-                        <button type="button" class="size-card-btn" data-size="2XL"><span>2XL</span></button>
+                        <button type="button" class="size-card-btn active" data-size="S" aria-pressed="true"><span>S</span></button>
+                        <button type="button" class="size-card-btn" data-size="M" aria-pressed="false"><span>M</span></button>
+                        <button type="button" class="size-card-btn" data-size="L" aria-pressed="false"><span>L</span></button>
+                        <button type="button" class="size-card-btn" data-size="XL" aria-pressed="false"><span>XL</span></button>
+                        <button type="button" class="size-card-btn" data-size="2XL" aria-pressed="false"><span>2XL</span></button>
                     </div>
                     <input type="hidden" name="size" id="selected-size" value="S">
                 </section>
@@ -112,13 +123,13 @@
                 <section id="color-selector">
                     <h3>2. Choose Fabric Color</h3>
                     <div id="color-palette">
-                        <button type="button" class="color-option" data-color="black">Black</button>
-                        <button type="button" class="color-option" data-color="white">White</button>
-                        <button type="button" class="color-option" data-color="red">Red</button>
-                        <button type="button" class="color-option" data-color="blue">Blue</button>
-                        <button type="button" class="color-option" data-color="green">Green</button>
-                        <button type="button" class="color-option" data-color="yellow">Yellow</button>
-                        <button type="button" class="color-option" data-color="purple">Purple</button>
+                        <button type="button" class="color-option" data-color="black" aria-pressed="false">Black</button>
+                        <button type="button" class="color-option active" data-color="white" aria-pressed="true">White</button>
+                        <button type="button" class="color-option" data-color="red" aria-pressed="false">Red</button>
+                        <button type="button" class="color-option" data-color="blue" aria-pressed="false">Blue</button>
+                        <button type="button" class="color-option" data-color="green" aria-pressed="false">Green</button>
+                        <button type="button" class="color-option" data-color="yellow" aria-pressed="false">Yellow</button>
+                        <button type="button" class="color-option" data-color="purple" aria-pressed="false">Purple</button>
                     </div>
                 </section>
 
@@ -126,6 +137,7 @@
                     <h3>3. Add Custom Text</h3>
                     <label for="custom-text">Enter your text:</label>
                     <input type="text" id="custom-text" name="custom-text" placeholder="Enter your design text" maxlength="30">
+                    <output id="custom-text-counter" for="custom-text" aria-live="polite">0 / 30 characters</output>
                     <label for="text-position">Text Position:</label>
                     <select id="text-position">
                         <option value="center">Center</option>
@@ -137,16 +149,16 @@
                 <section id="graphic-selector">
                     <h3>4. Add Graphic</h3>
                     <div class="graphic-cards-container">
-                        <button type="button" class="graphic-option pattern-card-btn" data-graphic="design_1">
+                        <button type="button" class="graphic-option pattern-card-btn" data-graphic="design_1" aria-pressed="false">
                             <img src="image/graphic/graphic_design_1.png" alt="Design 1">
                             <span>Design 1</span>
                         </button>
-                        <button type="button" class="graphic-option pattern-card-btn" data-graphic="design_2">
+                        <button type="button" class="graphic-option pattern-card-btn" data-graphic="design_2" aria-pressed="false">
                             <img src="image/graphic/graphic_design_2.png" alt="Design 2">
                             <span>Design 2</span>
                         </button>
-                        <button type="button" class="graphic-option pattern-card-btn" data-graphic="design_3">
-                            <img src="image/graphic/Futuristic Sneakers.png" alt="Design 3">
+                        <button type="button" class="graphic-option pattern-card-btn" data-graphic="design_3" aria-pressed="false">
+                            <img src="image/graphic/graphic_design_3.png" alt="Design 3">
                             <span>Design 3</span>
                         </button>
                     </div>
@@ -171,12 +183,12 @@
                 <section id="drawing">
                     <h3>5. Freehand Drawing Studio</h3>
                     <div id="drawing-tools">
-                        <label for="brush-size">Brush Size:</label>
+                        <label for="brush-size">Brush Size: <output id="brush-size-value" for="brush-size" aria-live="polite">5 px</output></label>
                         <input type="range" id="brush-size" min="1" max="30" value="5">
-                        <button type="button" id="clear-drawing">Clear</button>
-                        <button type="button" id="undo-drawing">Undo</button>
+                        <button type="button" id="clear-drawing" class="drawing-tool-btn">Clear</button>
+                        <button type="button" id="undo-drawing" class="drawing-tool-btn">Undo</button>
                     </div>
-                    <canvas id="drawing-canvas" width="350" height="200"></canvas>
+                    <canvas id="drawing-canvas" width="350" height="200" tabindex="0" aria-label="Drawing area. Focus here and use the arrow keys to draw."></canvas>
                 </section>
 
                 <section id="pricing">
@@ -194,32 +206,22 @@
 
                 <section id="configuration">
                     <h3>7. Design Configuration</h3>
-                    <button type="button" id="save-design">Save to Cart</button>
+                    <button type="button" id="save-design">Save Design</button>
                     <p id="save-status" role="status" aria-live="polite"></p>
-                    <button type="button" id="load-design">View Cart / Saved Designs</button>
+                    <button type="button" id="load-design">Load Saved Design</button>
                     <button type="button" id="reset-design">Reset Design</button>
                 </section>
             </section>
         </div>
     </main>
 
-    <div id="saved-panel" class="studio-hidden" style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); display:flex; justify-content:center; align-items:center; z-index:1000;">
-        <div style="background:#FDFBF7; padding:30px; border-radius:12px; width:400px; max-height:80vh; overflow-y:auto; position:relative;">
-            <div class="saved-panel-header">
-                <h3>My Saved Designs</h3>
-                <button type="button" id="close-saved" aria-label="Close saved designs">&times;</button>
-            </div>
-            <div id="saved-list" style="margin-top:15px;"></div>
-        </div>
-    </div>
-
     <div id="toast"></div>
-
     <footer id="accessibility">
         <h2>Accessibility & Fallback</h2>
         <p>ThreadCraft uses interactive visual controls to make apparel customization easier and more accessible.</p>
+        <p><a href="THIRD_PARTY_NOTICES.md">Sources and licenses</a></p>
     </footer>
 </body>
-<script type="module" src="https://unpkg.com/@google/model-viewer/dist/model-viewer.min.js"></script>
-<script src="index.js"></script>
+<script type="module" src="https://unpkg.com/@google/model-viewer@4.4.0/dist/model-viewer.min.js"></script>
+<script src="index.js?v=ui-cleanup-2"></script>
 </html>

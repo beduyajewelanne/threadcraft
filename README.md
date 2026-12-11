@@ -1,39 +1,60 @@
-Project Title and Purpose
+# ThreadCraft Studio
 
-- The working project title is ThreadCraft Studio (or ThreadCraft).   
-- It is a browser-based interactive web application and web-based apparel customization system.   
-- Its purpose is to help online shoppers personalize a shirt or hoodie design and see how it will actually look in real time before deciding whether to purchase or save it. 
-- It aims to give users an accessible, beginner-friendly way to experiment with colors, text, and design ideas without requiring prior design software experience.   
-- Its goal is to let users visualize and save a personalized garment design (excluding checkout, payment, shipping, tax calculation, and financing).   
+ThreadCraft is a browser-based apparel customization studio. Accounts, saved designs, favorites, design history, upload metadata, and error reports are stored in MySQL. Uploaded image bytes are kept in private server-side storage, not browser storage. PHP sessions keep authentication state on the server.
 
-Intended Audience
+## Requirements
 
-- The primary audience consists of everyday online shoppers and fashion lovers who enjoy customizing their own clothes, including teens, students, and Gen Z users.
-- Users are expected to have familiarity with e-commerce shopping apps (such as Shopee, Lazada, or Instagram shops) and basic knowledge of handling image files (such as JPG or PNG) when uploading their own designs.   
-- It supports both desktop/laptop computers and mobile phones or tablets running modern web browsers (such as Chrome, Safari, Firefox, or Edge) with JavaScript enabled.   
-- It is designed to be accessible anywhere—at home, in a dorm, or while commuting—over normal to fast broadband or mobile data connections.   
-- It also considers users with visual impairments (through clear fonts and high-contrast colors) as well as the project team (developers and testers) working with the SRS and test cases.   
+- PHP 8.0 or newer with `pdo_mysql`, `fileinfo`, and `mbstring`
+- MySQL or MariaDB
+- A web server with PHP support and URL rewriting, or PHP's development server
 
-Primary Task
+## Database setup
 
-- Register an account and log in using an email address and password (and log out).   
-- Select a garment type (Hoodie or T-Shirt) and browse or filter available products before customizing.   
-- Customize a garment by choosing a size and fabric color, adding custom text (up to 30 characters with position options like Center, Top, or Bottom), selecting from preset graphics or uploading a picture, and creating freehand drawings or artwork.
-- View a live, real-time 2D/3D preview of the design and rotate or inspect it 360∘
-- Save finished customized designs and access or retrieve them again in the user's account or dashboard.
+1. Start MySQL/MariaDB and open phpMyAdmin.
+2. Create a database named `design_app_db` using `utf8mb4` (or use another name and set `DB_NAME`).
+3. Select the database, open **Import**, choose `data/thread_craft_db.sql`, and run the import.
+4. Configure the database connection through environment variables. Defaults for local development are:
 
-How to Run the Prototype
+   - `DB_HOST=127.0.0.1`
+   - `DB_PORT=3306`
+   - `DB_NAME=design_app_db`
+   - `DB_USER=root`
+   - `DB_PASSWORD=` (empty)
 
-- Install Node.js, open the project folder in a terminal, and run `npm install`.
-- Start the app with `npm start`, then open `http://localhost:3000`.
-- Select a garment (Classic T-Shirt or Pullover Hoodie), customize the size, fabric color, custom text, graphics, custom picture, or freehand drawings, and save or view your designs.
-- Custom pictures are uploaded to the server, validated and re-encoded as JPG or PNG, and stored privately for the signed-in account. Run the app with `npm start` and use `http://localhost:3000`; opening the HTML files directly or using a separate static-file server will not connect to the login or upload API.
+The database user needs normal `SELECT`, `INSERT`, `UPDATE`, and `DELETE` access to the application database. Do not place database credentials in browser code.
 
-Team Members and Responsibilities
+## Run locally
 
-Lee Anthony Atinto: Developer; also responsible for Content Inventory and Information Structure, and Wireframes (per the Design Process Portfolio Individual Contribution Record).
-Jewel Anne Beduya: Project Identity and Part 1 Handoff, and Primary User Flow (per the Design Process Portfolio Individual Contribution Record).
-Kevin Armamento: Visual and Interface Direction (per the Design Process Portfolio Individual Contribution Record).
-Alexandra Nicole Cabrera: Media Asset Plan and Production Record (per the Design Process Portfolio Individual Contribution Record).
+Start Apache and MySQL in XAMPP (or another PHP-enabled Apache setup), then serve the project from its document root or a virtual host. Enable `mod_rewrite` and allow the project `.htaccess`. `studio.php` is the PHP homepage; Apache rewrites `/index.php` and `/index.html` to it, keeping existing links working. Open the configured local HTTP URL; do not use `file://`.
 
-All Members (Kevin Armamento, Lee Anthony Atinto, Jewel Anne Beduya, Alexandra Nicole Cabrera): Design Rationale; Individual Contribution Record; and Sources, Attribution, and AI Disclosure.
+When the project is in an XAMPP subfolder such as `C:\xampp\htdocs\ThreadCraft`, open `http://localhost/ThreadCraft/`. API requests and protected-page redirects support this subfolder deployment.
+
+The default upload directory is `.threadcraft-data/uploads`, which is blocked from direct web access. For deployment, set `THREADCRAFT_UPLOAD_DIR` to a private directory outside the web root and make it writable by PHP. Configure PHP with `upload_max_filesize=3M` and `post_max_size=4M`; the application enforces a 2 MB image limit and accepts valid JPG/PNG files only.
+
+## Accounts and security
+
+- Register through **Register**, then log in. Passwords are stored with PHP `password_hash`; login failures use a generic message.
+- The session cookie is HTTP-only, SameSite Strict, and contains only a session identifier. The server expires sessions after 30 minutes without activity.
+- `customer.php`, saved-design/favorite routes, and private upload routes require a valid session. Data queries are scoped to the signed-in user and use prepared PDO statements.
+- Custom design text is rendered as text, not executable markup. Password inputs remain masked.
+- For deployment, serve the site over HTTPS. The session cookie's Secure flag is enabled automatically when PHP detects HTTPS.
+
+## Error reporting
+
+API, authentication, upload, and rendering errors are recorded in the MySQL `error_logs` table with a timestamp, user (when available), status, category, and reason. If MySQL itself is unavailable, the application reports a readable HTTP error and writes the fallback diagnostic to the PHP/server error log.
+
+## phpMyAdmin backup and restore
+
+### Backup
+
+1. Open phpMyAdmin and select `design_app_db`.
+2. Choose **Export**.
+3. Select **Quick** and **SQL**, then click **Export**.
+4. Store the downloaded `.sql` backup securely outside the public web root. Include the private `.threadcraft-data/uploads` directory separately if image uploads must also be restorable.
+
+### Restore
+
+1. Create or select the target database in phpMyAdmin (use `utf8mb4`).
+2. Choose **Import**, select the backup `.sql` file, and run the import.
+3. Restore the matching private uploads directory to the configured upload path, preserving its user-id subdirectories.
+4. Verify the PHP database settings and test login, saved designs, and private images.

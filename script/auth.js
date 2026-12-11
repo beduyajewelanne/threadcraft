@@ -1,7 +1,24 @@
-document.addEventListener("DOMContentLoaded", function () {
-    const SESSION_KEY = "threadcraft_current_user";
+const appBase = new URL("../", document.currentScript.src);
 
+document.addEventListener("DOMContentLoaded", function () {
     const authMessage = document.getElementById("auth-message");
+    const appUrl = path => new URL(path.replace(/^\/+/, ""), appBase).toString();
+
+    document.querySelectorAll("[data-password-toggle]").forEach(toggle => {
+        const passwordField = document.getElementById(toggle.getAttribute("aria-controls"));
+        const icon = toggle.querySelector("img");
+        if (!passwordField || !icon) return;
+
+        toggle.addEventListener("click", () => {
+            const showPassword = passwordField.type === "password";
+            passwordField.type = showPassword ? "text" : "password";
+            const label = showPassword ? "Hide password" : "Show password";
+            toggle.setAttribute("aria-label", label);
+            toggle.setAttribute("title", label);
+            toggle.setAttribute("aria-pressed", String(showPassword));
+            icon.src = showPassword ? toggle.dataset.hideSrc : toggle.dataset.showSrc;
+        });
+    });
 
     const showAuthMessage = function (text, type) {
         if (!authMessage) return;
@@ -12,26 +29,26 @@ document.addEventListener("DOMContentLoaded", function () {
     const requestAuthApi = async function (endpoint, body) {
         let response;
         try {
-            response = await fetch(endpoint, {
+            response = await fetch(appUrl(endpoint), {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(body)
             });
         } catch {
-            throw new Error("ThreadCraft server is unreachable. Run `npm start` in the project folder, then open http://localhost:3000.");
+            throw new Error("ThreadCraft is unreachable. Start Apache and open the project through its localhost URL.");
         }
 
-        const apiUrl = new URL(endpoint, window.location.href);
+        const apiUrl = new URL(appUrl(endpoint));
         const contentType = response.headers.get("content-type") || "";
         if (!contentType.toLowerCase().includes("application/json")) {
-            throw new Error(`The authentication API at ${apiUrl.origin} returned HTTP ${response.status} instead of JSON. Run \`npm start\` and open http://localhost:3000.`);
+            throw new Error(`The authentication API at ${apiUrl.origin} returned HTTP ${response.status}. Start Apache and open the project through its localhost URL.`);
         }
 
         let result;
         try {
             result = await response.json();
         } catch {
-            throw new Error(`The authentication API at ${apiUrl.origin} returned an invalid response. Run \`npm start\` and open http://localhost:3000.`);
+            throw new Error(`The authentication API at ${apiUrl.origin} returned an invalid response. Start Apache and open the project through its localhost URL.`);
         }
         return { response: response, result: result };
     };
@@ -145,10 +162,9 @@ document.addEventListener("DOMContentLoaded", function () {
                     return;
                 }
 
-                localStorage.setItem(SESSION_KEY, JSON.stringify(result));
                 showAuthMessage("Login successful! Redirecting...", "success");
                 setTimeout(function () {
-                    window.location.href = "../customer.html";
+                    window.location.href = "../customer.php";
                 }, 1000);
             } catch (error) {
                 showAuthMessage(error.message || "Unable to log in.", "error");
@@ -156,21 +172,4 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     }
 
-    const passwordInput = document.getElementById("password");
-    const passwordToggle = document.getElementById("passwordToggle");
-    const passwordIcon = document.getElementById("passwordIcon");
-
-    if (passwordToggle && passwordInput && passwordIcon) {
-        passwordToggle.addEventListener("click", function () {
-            if (passwordInput.type === "password") {
-                passwordInput.type = "text";
-                passwordIcon.src = "../image/hidden.png";
-                passwordIcon.alt = "Hide password";
-            } else {
-                passwordInput.type = "password";
-                passwordIcon.src = "../image/eye.png";
-                passwordIcon.alt = "Show password";
-            }
-        });
-    }
 });

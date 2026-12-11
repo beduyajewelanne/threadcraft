@@ -260,7 +260,7 @@ Add the exported wireframe images to an `images/` folder in the repo, using the 
 |---|---|---|---|
 | Primary Background | Warm Studio Linen | `#F6F4EE` | Soft, modern warm linen backdrop that mimics a clean fashion design workspace and fabric cutting table. |
 | Secondary Surface | Tailor Slate / Dark Indigo | `#1E232A` | Deep slate-charcoal used for navigation bars, modal dialogs, and main tool panels to create a sharp, professional contrast. |
-| Interactive Accent | Terracotta Thread | `#E06D53` | Warm, vibrant terracotta rust inspired by garment stitching threads; used for primary call-to-action buttons (Save Design, Customize) and key tool selection highlights. |
+| Interactive Accent | Terracotta Thread | `#A9432C` | Accessible dark terracotta for primary call-to-action buttons and key tool selection highlights. |
 | Secondary Accent | Raw Canvas Cream | `#EFEAE1` | Soft neutral container fill for tool panels, size selection boxes, and form inputs. |
 | Garment Canvas Highlight | Pure White | `#FFFFFF` | Bright, clean white canvas surface framing the live Apparel Preview, ensuring true color representation of custom clothes. |
 | Primary Text | Charcoal Ink | `#181A1D` | Crisp, dark charcoal text for titles, body labels, and step headings on light surfaces. |
@@ -286,7 +286,7 @@ Add the exported wireframe images to an `images/` folder in the repo, using the 
 
 ### Button and Control Styles
 
-- Primary CTA Buttons (Save Design, Customize): Terracotta Thread `#E06D53` background with Warm Milk `#FDFBF7` bold text.
+- Primary CTA Buttons (Save Design, Customize): Terracotta Thread `#A9432C` background with Warm Milk `#FDFBF7` bold text.
 - Secondary CTA Buttons (Load Saved Design, Reset Design): Dark Slate `#1E232A` background with `#FDFBF7` text.
 - Action Controls (Clear, Undo, Remove Graphic): Delicate outlined pill buttons in `#181A1D` with subtle hover fills.
 - Form Input Fields: Raw Canvas `#EFEAE1` background with `#181A1D` text and 10px inner padding for a sleek, tactile feel.
@@ -300,7 +300,7 @@ Add the exported wireframe images to an `images/` folder in the repo, using the 
 
 - Default State: Raw Canvas `#EFEAE1` fill for unselected options, sizes, and tools.
 - Hover State (Desktop): Terracotta and Dark Slate buttons shift 10% in brightness on cursor hover to signal interactive touchpoints.
-- Active / Selected State: Solid 2px Terracotta `#E06D53` outline stroke around chosen fabric colors, active apparel sizes, or selected drawing tools.
+- Active / Selected State: Terracotta `#A9432C` border and a visible check mark on the selected size and color.
 - Disabled State: 35% opacity on action buttons before a garment is customized or edited.
 - Focus State: 2px Terracotta outline around text input boxes when active.
 
@@ -309,14 +309,14 @@ Add the exported wireframe images to an `images/` folder in the repo, using the 
 | Pairing | Contrast Ratio | Result |
 |---|---|---|
 | Warm Studio Linen (`#F6F4EE`) vs. Charcoal Ink Text (`#181A1D`) | 15.8:1 | Exceeds WCAG AAA requirements |
-| Terracotta CTA (`#E06D53`) vs. Warm Milk Text (`#FDFBF7`) | 4.8:1 | Passes WCAG AA requirements for bold UI buttons |
+| Terracotta CTA (`#A9432C`) vs. Warm Milk Text (`#FDFBF7`) | 5.76:1 | Passes WCAG AA requirements for normal-size text |
 | Dark Slate Navbar (`#1E232A`) vs. Warm Milk Text (`#FDFBF7`) | 16.1:1 | Exceeds WCAG AAA requirements |
 
 ### Defensible Design Rationale
 
 #### Supporting the Intended Audience
 
-- The warm linen background (`#F6F4EE`) paired with terracotta accents (`#E06D53`) evokes the feel of a modern fashion atelier, craft studio, or boutique custom apparel workshop.
+- The warm linen background (`#F6F4EE`) paired with accessible terracotta accents (`#A9432C`) evokes the feel of a modern fashion atelier, craft studio, or boutique custom apparel workshop.
 
 #### Supporting the Project's Purpose
 
